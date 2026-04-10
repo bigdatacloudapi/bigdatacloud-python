@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.backends.legacy:build"
+
+[project]
+name = "bigdatacloud"
+version = "1.0.0"
+description = "Official Python SDK for BigDataCloud APIs — IP Geolocation, Reverse Geocoding, Phone & Email Verification, Network Engineering"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "BigDataCloud Pty Ltd", email = "support@bigdatacloud.com" }]
+requires-python = ">=3.9"
+dependencies = ["httpx>=0.24"]
+keywords = ["ip-geolocation", "reverse-geocoding", "bigdatacloud", "geolocation", "network-engineering"]
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Intended Audience :: Developers",
+    "Topic :: Internet",
+]
+
+[project.urls]
+Homepage = "https://www.bigdatacloud.com"
+Documentation = "https://www.bigdatacloud.com/docs/sdks"
+Repository = "https://github.com/bigdatacloudapi/bigdatacloud-python"
+
+[project.optional-dependencies]
+dev = ["pytest", "pytest-asyncio", "respx"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["bigdatacloud*"]
