@@ -250,29 +250,38 @@ class VerificationApi:
     def __init__(self, client: BigDataCloudClient):
         self._c = client
 
-    def validate_phone(self, phone_number: str, country_code: Optional[str] = None) -> PhoneValidationResponse:
+    def validate_phone(self, phone_number: str, country_code: str) -> PhoneValidationResponse:
         """Validates a phone number and returns its E.164 format, line type, and country.
 
-        If ``country_code`` is not supplied, the caller's IP address is used to determine
-        the dialling country (equivalent to calling ``validate_phone_by_ip`` with no IP).
-        Supply ``country_code`` (e.g. ``'AU'``) when the number lacks a country dial prefix.
+        ``country_code`` is required (e.g. ``'AU'``, ``'US'``). It is used to resolve
+        numbers that lack a country dial prefix. If you know the caller's IP address
+        but not their country, use ``validate_phone_by_ip`` instead.
+
         Returns ``isValid: false`` for numbers that parse but do not exist.
         """
         if not phone_number.strip():
             raise ValueError("Phone number must not be empty.")
-        if country_code:
-            return self._c._get("phone-number-validate", {"number": phone_number, "countryCode": country_code}, PhoneValidationResponse)
-        else:
-            # No country context — use caller IP for country detection
-            return self._c._get("phone-number-validate-by-ip", {"number": phone_number}, PhoneValidationResponse)
+        if not country_code or not country_code.strip():
+            raise ValueError(
+                "country_code is required for validate_phone (e.g. 'AU', 'US'). "
+                "If you know the caller's IP address, use validate_phone_by_ip instead."
+            )
+        return self._c._get("phone-number-validate", {"number": phone_number, "countryCode": country_code}, PhoneValidationResponse)
 
-    def validate_phone_by_ip(self, phone_number: str, ip: Optional[str] = None) -> PhoneValidationByIpResponse:
-        """Validates a phone number using the caller's IP for country detection."""
+    def validate_phone_by_ip(self, phone_number: str, ip: str) -> PhoneValidationByIpResponse:
+        """Validates a phone number using a known IP address for country detection.
+
+        ``ip`` is required — pass the end user's IP address, not the server's.
+        If you already know the country, use ``validate_phone`` with ``country_code`` instead.
+        """
         if not phone_number.strip():
             raise ValueError("Phone number must not be empty.")
-        p: Dict[str, Any] = {"number": phone_number}
-        if ip: p["ip"] = ip
-        return self._c._get("phone-number-validate-by-ip", p, PhoneValidationByIpResponse)
+        if not ip or not ip.strip():
+            raise ValueError(
+                "ip is required for validate_phone_by_ip. "
+                "Pass the end user's IP address. If you know the country instead, use validate_phone."
+            )
+        return self._c._get("phone-number-validate-by-ip", {"number": phone_number, "ip": ip}, PhoneValidationByIpResponse)
 
     def verify_email(self, email_address: str) -> EmailVerificationResponse:
         """Verifies an email address — checks syntax, mail server, and disposable status."""

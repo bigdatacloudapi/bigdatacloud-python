@@ -24,15 +24,9 @@ print(f"Valid:     {invalid.is_valid}")
 print(f"E.164:     {invalid.e164_format}")
 print(f"Line Type: {invalid.line_type}")
 
-print("\n=== Phone Validation (no country code — uses caller IP) ===")
-# No country_code supplied — falls back to phone-number-validate-by-ip using caller's IP
-no_country = client.verification.validate_phone("0412345678")
-print(f"Valid:     {no_country.is_valid}")
-print(f"E.164:     {no_country.e164_format}")
-print(f"Country:   {no_country.country.name}")
-
 print("\n=== Phone Validation by IP ===")
-by_ip = client.verification.validate_phone_by_ip("+442012345678")
+# Use when you know the caller's IP but not their country
+by_ip = client.verification.validate_phone_by_ip("+442012345678", "8.8.8.8")
 print(f"Valid:     {by_ip.is_valid}")
 print(f"E.164:     {by_ip.e164_format}")
 print(f"Line Type: {by_ip.line_type}")
