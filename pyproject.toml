@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bigdatacloud"
-version = "1.0.0"
+version = "1.1.0"
 description = "Official Python SDK for BigDataCloud APIs — IP Geolocation, Reverse Geocoding, Phone & Email Verification, Network Engineering"
 readme = "README.md"
 license = { text = "MIT" }
