@@ -253,16 +253,18 @@ class VerificationApi:
     def validate_phone(self, phone_number: str, country_code: Optional[str] = None) -> PhoneValidationResponse:
         """Validates a phone number and returns its E.164 format, line type, and country.
 
-        The API returns ``isValid: false`` for numbers that parse but are not real.
-        It returns a 400 error (raises ``BigDataCloudException``) for numbers that are
-        completely unparseable with no country context. Supply ``country_code`` when
-        the number may lack a country dial code.
+        If ``country_code`` is not supplied, the caller's IP address is used to determine
+        the dialling country (equivalent to calling ``validate_phone_by_ip`` with no IP).
+        Supply ``country_code`` (e.g. ``'AU'``) when the number lacks a country dial prefix.
+        Returns ``isValid: false`` for numbers that parse but do not exist.
         """
         if not phone_number.strip():
             raise ValueError("Phone number must not be empty.")
-        p: Dict[str, Any] = {"number": phone_number}
-        if country_code: p["countryCode"] = country_code
-        return self._c._get("phone-number-validate", p, PhoneValidationResponse)
+        if country_code:
+            return self._c._get("phone-number-validate", {"number": phone_number, "countryCode": country_code}, PhoneValidationResponse)
+        else:
+            # No country context — use caller IP for country detection
+            return self._c._get("phone-number-validate-by-ip", {"number": phone_number}, PhoneValidationResponse)
 
     def validate_phone_by_ip(self, phone_number: str, ip: Optional[str] = None) -> PhoneValidationByIpResponse:
         """Validates a phone number using the caller's IP for country detection."""
