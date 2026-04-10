@@ -17,12 +17,19 @@ print(f"Line Type:     {phone.line_type}")
 print(f"Location:      {phone.location}")
 print(f"Country:       {phone.country.name} ({phone.country.iso_alpha2})")
 
-print("\n=== Phone Validation (invalid) ===")
+print("\n=== Phone Validation (invalid number) ===")
+# A number that parses but is not a real number — API returns isValid: false
+invalid = client.verification.validate_phone("+61199999999", "AU")
+print(f"Valid:     {invalid.is_valid}")
+print(f"E.164:     {invalid.e164_format}")
+print(f"Line Type: {invalid.line_type}")
+
+print("\n=== Phone Validation (unparseable — no country context) ===")
+# Completely unparseable input with no country hint — API returns 400
 try:
-    invalid = client.verification.validate_phone("1234")
-    print(f"Valid: {invalid.is_valid}")
+    client.verification.validate_phone("1234")
 except Exception as e:
-    print(f"Result: number rejected by API ({e})")
+    print(f"Correctly raised: {e}")
 
 print("\n=== Phone Validation by IP ===")
 by_ip = client.verification.validate_phone_by_ip("+442012345678")

@@ -251,7 +251,13 @@ class VerificationApi:
         self._c = client
 
     def validate_phone(self, phone_number: str, country_code: Optional[str] = None) -> PhoneValidationResponse:
-        """Validates a phone number and returns its E.164 format, line type, and country."""
+        """Validates a phone number and returns its E.164 format, line type, and country.
+
+        The API returns ``isValid: false`` for numbers that parse but are not real.
+        It returns a 400 error (raises ``BigDataCloudException``) for numbers that are
+        completely unparseable with no country context. Supply ``country_code`` when
+        the number may lack a country dial code.
+        """
         if not phone_number.strip():
             raise ValueError("Phone number must not be empty.")
         p: Dict[str, Any] = {"number": phone_number}
