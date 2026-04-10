@@ -105,3 +105,18 @@ print(f"OS:      {ua.os}")
 print(f"Browser: {ua.user_agent}")
 print(f"Mobile:  {ua.is_mobile}")
 print(f"Spider:  {ua.is_spider}")
+
+# 12. All Countries
+print("\n=== All Countries (first 3) ===")
+countries = client.ip_geolocation.get_all_countries()
+print(f"Total countries: {len(countries)}")
+for c in countries[:3]:
+    print(f"  {c.iso_alpha2} — {c.name} ({c.currency.code})")
+
+# 13. Timezone by IANA ID
+print("\n=== Timezone by IANA ID ===")
+tz_id = client.ip_geolocation.get_timezone_by_iana_id("Australia/Adelaide")
+print(f"IANA ID:    {tz_id.iana_time_id}")
+print(f"Display:    {tz_id.display_name}")
+print(f"UTC Offset: {tz_id.utc_offset}")
+print(f"Local Time: {tz_id.local_time}")
