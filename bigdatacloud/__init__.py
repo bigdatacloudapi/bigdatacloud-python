@@ -14,7 +14,7 @@ from .client import BigDataCloudClient, BigDataCloudException
 from .confidence_area import split_into_polygons, is_multi_polygon
 from .models import *
 
-__version__ = "1.1.0"
+__version__ = "1.1.1"
 __all__ = [
     "BigDataCloudClient",
     "BigDataCloudException",

@@ -25,10 +25,74 @@ DEFAULT_GRAPHQL_BASE_URL = "https://api-bdc.net/"
 
 class BigDataCloudException(Exception):
     """Raised when the BigDataCloud API returns an error response."""
-    def __init__(self, status_code: int, message: str, response_body: str = ""):
+    def __init__(
+        self,
+        status_code: int,
+        message: str,
+        response_body: str = "",
+        api_description: Optional[str] = None,
+    ):
         super().__init__(message)
         self.status_code = status_code
         self.response_body = response_body
+        #: The API's own ``description`` field, when present.
+        #: BigDataCloud REST errors are shaped ``{"status": 403, "description": "..."}``
+        #: e.g. "access denied or your quota limit has been exceeded".
+        self.api_description = api_description
+
+
+def _build_user_agent() -> str:
+    """User-Agent identifying the SDK and runtime, e.g.
+    ``bigdatacloud-python/1.1.1 (Python 3.12.0)``.
+    Lets BigDataCloud identify official SDK traffic."""
+    import platform
+    try:
+        from importlib.metadata import version as _pkg_version
+        sdk_version = _pkg_version("bigdatacloud")
+    except Exception:
+        # Package not installed (running from a source checkout) — read the
+        # literal from __init__.py without importing it, to avoid a circular
+        # import during module initialisation.
+        sdk_version = "0.0.0"
+        try:
+            import os
+            import re
+            init_path = os.path.join(os.path.dirname(__file__), "__init__.py")
+            with open(init_path, "r", encoding="utf-8") as fh:
+                match = re.search(r'__version__\s*=\s*["\']([^"\']+)["\']', fh.read())
+            if match:
+                sdk_version = match.group(1)
+        except Exception:
+            pass
+    return f"bigdatacloud-python/{sdk_version} (Python {platform.python_version()})"
+
+
+USER_AGENT = _build_user_agent()
+
+
+def _describe_error(status_code: int, endpoint: str, body: str) -> tuple:
+    """Parse the API's error payload, surfacing its ``description`` field.
+
+    Returns ``(message, api_description)``.
+    """
+    description = None
+    if body:
+        try:
+            import json
+            parsed = json.loads(body)
+            if isinstance(parsed, dict):
+                value = parsed.get("description")
+                if isinstance(value, str) and value:
+                    description = value
+        except (ValueError, TypeError):
+            pass  # Non-JSON error body — fall back to the generic message.
+
+    if description:
+        return (
+            f"BigDataCloud API error {status_code} on '{endpoint}': {description}",
+            description,
+        )
+    return f"BigDataCloud API error {status_code} on '{endpoint}'.", None
 
 
 class BigDataCloudClient:
@@ -68,12 +132,20 @@ class BigDataCloudClient:
         self._http = http_client or httpx.Client(
             base_url=base_url,
             timeout=timeout,
-            headers={"Accept": "application/json"},
+            headers={
+                "Accept": "application/json",
+                "Accept-Encoding": "gzip, deflate",
+                "User-Agent": USER_AGENT,
+            },
         )
         graphql_client = httpx.Client(
             base_url=DEFAULT_GRAPHQL_BASE_URL,
             timeout=timeout,
-            headers={"Accept": "application/json"},
+            headers={
+                "Accept": "application/json",
+                "Accept-Encoding": "gzip, deflate",
+                "User-Agent": USER_AGENT,
+            },
         )
         self.ip_geolocation = IpGeolocationApi(self)
         self.reverse_geocoding = ReverseGeocodingApi(self)
@@ -109,10 +181,13 @@ class BigDataCloudClient:
         params["key"] = self._api_key
         response = self._http.get(endpoint, params=params)
         if not response.is_success:
+            message, description = _describe_error(
+                response.status_code, endpoint, response.text)
             raise BigDataCloudException(
                 response.status_code,
-                f"BigDataCloud API error {response.status_code} on '{endpoint}'.",
+                message,
                 response.text,
+                description,
             )
         data = response.json()
         if isinstance(data, list):

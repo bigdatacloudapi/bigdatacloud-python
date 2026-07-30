@@ -47,13 +47,39 @@ class GraphQLClient:
             content=json.dumps({"query": query}),
             headers={"Content-Type": "application/json"},
         )
-        data = response.json()
-        if "errors" in data:
-            msg = data["errors"][0].get("message", "GraphQL error")
+
+        try:
+            data = response.json()
+        except ValueError as exc:
+            # Non-JSON body (gateway HTML error page, truncated response, etc.)
             raise BigDataCloudGraphQLException(
-                f"GraphQL error on '{endpoint}': {msg}", data["errors"]
+                f"BigDataCloud GraphQL returned a non-JSON response from "
+                f"'{endpoint}' (HTTP {response.status_code}).",
+                [],
+            ) from exc
+
+        # GraphQL errors arrive with HTTP 400 as well as 200, so the errors
+        # array must be checked before the status code.
+        errors = data.get("errors") if isinstance(data, dict) else None
+        if errors:
+            messages = [
+                e["message"] for e in errors
+                if isinstance(e, dict) and isinstance(e.get("message"), str)
+            ]
+            detail = "; ".join(messages) if messages else \
+                "no error message supplied by the API"
+            raise BigDataCloudGraphQLException(
+                f"GraphQL error on '{endpoint}': {detail}", errors
             )
-        return data.get("data", {})
+
+        # No GraphQL errors array, but the transport still failed.
+        if not response.is_success:
+            raise BigDataCloudGraphQLException(
+                f"BigDataCloud GraphQL error {response.status_code} on '{endpoint}'.",
+                [],
+            )
+
+        return data.get("data", {}) if isinstance(data, dict) else {}
 
     def close(self):
         self._http.close()
