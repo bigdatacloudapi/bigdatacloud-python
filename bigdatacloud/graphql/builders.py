@@ -8,7 +8,7 @@ from collections.abc import Callable
 class _QB:
     """Internal query builder accumulator."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._fields: list[str] = []
 
     def add(self, field: str) -> _QB:
@@ -33,7 +33,7 @@ class IpDataQueryBuilder:
             lambda q: q.locality().confidence().hazard_report())
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._b = _QB()
 
     def lat_lng(self) -> IpDataQueryBuilder:
@@ -46,7 +46,9 @@ class IpDataQueryBuilder:
         self._b.nested("confidence", _QB().add("value").add("description"))
         return self
 
-    def country(self, configure: Callable[[_CountryQB], None] | None = None) -> IpDataQueryBuilder:
+    def country(
+        self, configure: Callable[[CountryQueryBuilder], None] | None = None
+    ) -> IpDataQueryBuilder:
         """Include country information."""
         cb = _CountryQB()
         if configure:
@@ -55,7 +57,7 @@ class IpDataQueryBuilder:
         return self
 
     def locality(
-        self, configure: Callable[[_LocalityQB], None] | None = None
+        self, configure: Callable[[LocalityQueryBuilder], None] | None = None
     ) -> IpDataQueryBuilder:
         """Include locality information (city, subdivision, postcode etc.)."""
         lb = _LocalityQB()
@@ -126,7 +128,7 @@ class IpDataQueryBuilder:
 class LocationDataQueryBuilder:
     """Fluent builder for locationData (Reverse Geocoding) GraphQL field selection."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._b = _QB()
 
     def lat_lng(self) -> LocationDataQueryBuilder:
@@ -134,7 +136,7 @@ class LocationDataQueryBuilder:
         return self
 
     def country(
-        self, configure: Callable[[_CountryQB], None] | None = None
+        self, configure: Callable[[CountryQueryBuilder], None] | None = None
     ) -> LocationDataQueryBuilder:
         cb = _CountryQB()
         if configure:
@@ -143,7 +145,7 @@ class LocationDataQueryBuilder:
         return self
 
     def locality(
-        self, configure: Callable[[_LocalityQB], None] | None = None
+        self, configure: Callable[[LocalityQueryBuilder], None] | None = None
     ) -> LocationDataQueryBuilder:
         lb = _LocalityQB()
         if configure:
@@ -165,7 +167,7 @@ class LocationDataQueryBuilder:
 class AsnInfoFullQueryBuilder:
     """Fluent builder for asnInfoFull (Network Engineering) GraphQL field selection."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._b = _QB()
 
     def basic_info(self) -> AsnInfoFullQueryBuilder:
@@ -201,7 +203,7 @@ class AsnInfoFullQueryBuilder:
 class _CountryQB:
     """Internal country field builder."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._b = _QB()
         self._b.add("isoAlpha2").add("name").add("callingCode")
 
@@ -215,7 +217,7 @@ class _CountryQB:
         return self
 
     def currency(self) -> _CountryQB:
-        self._b.nested("currency", _QB().add("code").add("isoName"))
+        self._b.nested("currency", _QB().add("code").add("name"))
         return self
 
     def flag_emoji(self) -> _CountryQB:
@@ -226,7 +228,7 @@ class _CountryQB:
 class _LocalityQB:
     """Internal locality field builder."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._b = _QB()
         self._b.add("city").add("localityName").add("principalSubdivision").add("postcode").add(
             "continentCode"
@@ -239,3 +241,8 @@ class _LocalityQB:
     def administrative(self) -> _LocalityQB:
         self._b.nested("administrative", _QB().add("name").add("adminLevel").add("isoCode"))
         return self
+
+
+# Names used in the public callback signatures.
+CountryQueryBuilder = _CountryQB
+LocalityQueryBuilder = _LocalityQB

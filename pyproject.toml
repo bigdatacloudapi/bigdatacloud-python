@@ -31,7 +31,7 @@ Documentation = "https://www.bigdatacloud.com/docs/sdks"
 Repository = "https://github.com/bigdatacloudapi/bigdatacloud-python"
 
 [project.optional-dependencies]
-dev = ["pytest", "pytest-asyncio", "respx", "mypy>=1.14"]
+dev = ["pytest", "mypy>=1.14"]
 
 [tool.setuptools.packages.find]
 where = ["."]

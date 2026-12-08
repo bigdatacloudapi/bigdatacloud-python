@@ -12,7 +12,8 @@ import functools
 import re
 import types
 import typing
-from typing import Any, TypeVar
+from collections.abc import Callable
+from typing import Any, TypeVar, cast
 
 T = TypeVar("T")
 
@@ -43,8 +44,8 @@ def from_dict(cls: type[T], data: Any) -> T | None:
     """Decode ``data`` into ``cls``. Non-dicts and ``None`` return ``None``."""
     if data is None or not isinstance(data, dict):
         return None
-    if not dataclasses.is_dataclass(cls):
-        return data  # type: ignore[return-value]
+    if not isinstance(cls, type) or not dataclasses.is_dataclass(cls):
+        return cast(T, data)
 
     hints = _hints(cls)
     kwargs: dict[str, Any] = {}
@@ -62,7 +63,8 @@ def from_dict(cls: type[T], data: Any) -> T | None:
         consumed.add(key)
         kwargs[field.name] = _convert(data[key], hints.get(field.name))
 
-    obj = cls(**kwargs)  # type: ignore[arg-type]
+    factory = cast(Callable[..., T], cls)
+    obj = factory(**kwargs)
     extra = {key: value for key, value in data.items() if key not in consumed}
     obj.raw = data  # type: ignore[attr-defined]
     obj.extra = extra  # type: ignore[attr-defined]
@@ -88,8 +90,8 @@ def _convert(value: Any, tp: Any) -> Any:
             return value
         item_type = typing.get_args(tp)[0] if typing.get_args(tp) else Any
         return [_convert(item, item_type) for item in value]
-    if dataclasses.is_dataclass(tp) and isinstance(value, dict):
-        return from_dict(tp, value)
+    if isinstance(tp, type) and dataclasses.is_dataclass(tp) and isinstance(value, dict):
+        return from_dict(cast(type[Any], tp), value)
     if tp is bool:
         return value
     if tp is int and isinstance(value, int) and not isinstance(value, bool):

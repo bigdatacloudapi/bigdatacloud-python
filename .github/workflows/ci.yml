@@ -38,11 +38,13 @@ jobs:
           python -m build
           python -m twine check dist/*
       - name: Type check
-        run: python -m mypy --follow-imports=silent tests/typecheck/usage.py
+        run: |
+          python -m mypy --follow-imports=silent tests/typecheck/usage.py
+          python -m mypy --strict bigdatacloud
       - name: Mocked tests
         run: python -m pytest -m "not live"
       - name: Coverage check
-        run: python3 scripts/sdk_coverage_check.py --manifest endpoints.json --src bigdatacloud --docs README.md --docs samples --docs tests
+        run: python3 scripts/sdk_coverage_check.py --manifest endpoints.json --src bigdatacloud --docs README.md --docs samples --docs tests --docs CHANGELOG.md
 
   live:
     # Live calls only on a schedule, a manual run, or a push to main.

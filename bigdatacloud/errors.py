@@ -1,23 +1,56 @@
 """Typed errors for the BigDataCloud API.
 
-Every error has a stable ``kind``. The API key is never included in the message
-or the stored body. At most the first four characters may remain after redaction.
+Every error has a stable ``kind``. The API key is never included in the message,
+the stored body, or a chained exception. Redaction replaces the key with
+``[redacted]`` and keeps no prefix.
 """
 
 from __future__ import annotations
 
 import json
+from typing import Any
+
+
+def _secret_forms(secret: str) -> list[str]:
+    """Raw key plus the escaped ``b'...'`` form httpx and h11 put in messages."""
+    forms = [secret]
+    try:
+        encoded = secret.encode("utf-8")
+    except UnicodeEncodeError:
+        encoded = secret.encode("utf-8", "backslashreplace")
+    literal = repr(encoded)
+    forms.append(literal)
+    if len(literal) >= 3 and literal[0] == "b" and literal[1] in {"'", '"'}:
+        forms.append(literal[2:-1])
+    forms.append(secret.encode("unicode_escape").decode("ascii"))
+    unique = [form for form in forms if form]
+    unique.sort(key=len, reverse=True)
+    return unique
 
 
 def redact(secret: str, text: str) -> str:
-    """Remove an API key from text, leaving at most the first four characters."""
-    if not secret or not text or secret not in text:
+    """Replace an API key with ``[redacted]``, including escaped byte forms."""
+    if not secret or not text:
         return text
-    if len(secret) > 4:
-        replacement = secret[:4] + "…"
-    else:
-        replacement = "…"
-    return text.replace(secret, replacement)
+    for form in _secret_forms(secret):
+        text = text.replace(form, "[redacted]")
+    return text
+
+
+def scrub_exception(exc: BaseException | None, secret: str, seen: set[int] | None = None) -> None:
+    """Redact the key from an exception and from ``__cause__`` and ``__context__``."""
+    if exc is None or not secret:
+        return
+    if seen is None:
+        seen = set()
+    if id(exc) in seen:
+        return
+    seen.add(id(exc))
+    if exc.args:
+        exc.args = tuple(redact(secret, arg) if isinstance(arg, str) else arg for arg in exc.args)
+    scrub_exception(exc.__cause__, secret, seen)
+    if exc.__context__ is not exc.__cause__:
+        scrub_exception(exc.__context__, secret, seen)
 
 
 class BigDataCloudError(Exception):
@@ -25,9 +58,9 @@ class BigDataCloudError(Exception):
 
     def __init__(
         self,
-        message: str,
+        message: str = "",
         *,
-        kind: str,
+        kind: str = "Server",
         status_code: int | None = None,
         description: str | None = None,
         endpoint: str | None = None,
@@ -42,6 +75,20 @@ class BigDataCloudError(Exception):
         self.endpoint = endpoint
         self.response_body = body or ""
         self.body = body or ""
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        state = {
+            "kind": self.kind,
+            "status_code": self.status_code,
+            "description": self.description,
+            "api_description": self.api_description,
+            "endpoint": self.endpoint,
+            "response_body": self.response_body,
+            "body": self.body,
+        }
+        if "errors" in self.__dict__:
+            state["errors"] = self.__dict__["errors"]
+        return (self.__class__, (str(self),), state)
 
 
 class ConfigurationError(BigDataCloudError, ValueError, OSError):
@@ -60,12 +107,12 @@ class _StatusError(BigDataCloudError):
 
     def __init__(
         self,
-        message: str,
+        message: str = "",
         *,
-        status_code: int | None,
-        description: str | None,
-        endpoint: str | None,
-        body: str | None,
+        status_code: int | None = None,
+        description: str | None = None,
+        endpoint: str | None = None,
+        body: str | None = None,
     ) -> None:
         BigDataCloudError.__init__(
             self,

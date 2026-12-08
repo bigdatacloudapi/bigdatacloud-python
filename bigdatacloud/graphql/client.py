@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable
-from typing import Any, NoReturn
+from collections.abc import Callable, Coroutine
+from typing import Any, NoReturn, cast
 from urllib.parse import urlsplit
 
 from .._transport import AsyncTransport, SyncTransport
+from .._validate import check_coords
 from ..errors import (
     _GENERIC_KEY_DENIAL,
     BigDataCloudError,
     ConfigurationError,
+    _description_from_body,
     redact,
 )
 from .builders import AsnInfoFullQueryBuilder, IpDataQueryBuilder, LocationDataQueryBuilder
@@ -29,10 +31,10 @@ class BigDataCloudGraphQLException(BigDataCloudError):
 
     def __init__(
         self,
-        message: str,
-        errors: list | None = None,
+        message: str = "",
+        errors: list[Any] | None = None,
         *,
-        kind: str,
+        kind: str = "Server",
         status_code: int | None = None,
         description: str | None = None,
         endpoint: str | None = None,
@@ -74,7 +76,7 @@ def _raise_graphql(
     status: int,
     schema: str,
     message: str,
-    errors: list,
+    errors: list[Any],
     secret: str,
     body: str,
     *,
@@ -93,29 +95,73 @@ def _raise_graphql(
     ) from cause
 
 
+def _ci_value(mapping: dict[Any, Any], name: str) -> Any:
+    """Read a field whether the server used camelCase or PascalCase."""
+    target = name.lower()
+    for key, value in mapping.items():
+        if isinstance(key, str) and key.lower() == target:
+            return value
+    return None
+
+
+def _graphql_undecodable(
+    status: int,
+    schema: str,
+    message: str,
+    secret: str,
+    body: str,
+    cause: BaseException | None = None,
+) -> NoReturn:
+    raise BigDataCloudGraphQLException(
+        redact(secret, message),
+        [],
+        kind="Server",
+        status_code=status,
+        description=None,
+        endpoint=schema,
+        body=redact(secret, body),
+    ) from cause
+
+
 def interpret_graphql(status: int, text: str, schema: str, secret: str = "") -> dict[str, Any]:
     """Turn a GraphQL HTTP response into the ``data`` object."""
+    if not text or not text.strip():
+        _graphql_undecodable(
+            status,
+            schema,
+            f"BigDataCloud GraphQL returned an empty response from '{schema}' (HTTP {status}).",
+            secret,
+            text,
+        )
     try:
-        data = json.loads(text) if text else None
+        data = json.loads(text)
     except ValueError as exc:
-        _raise_graphql(
+        _graphql_undecodable(
             status,
             schema,
             f"BigDataCloud GraphQL returned a non-JSON response from '{schema}' (HTTP {status}).",
-            [],
             secret,
             text,
-            description=None,
-            cause=exc,
+            exc,
+        )
+    if data is None:
+        _graphql_undecodable(
+            status,
+            schema,
+            f"BigDataCloud GraphQL returned a null response from '{schema}' (HTTP {status}).",
+            secret,
+            text,
         )
 
-    errors = data.get("errors") if isinstance(data, dict) else None
-    if errors:
-        messages = [
-            error["message"]
-            for error in errors
-            if isinstance(error, dict) and isinstance(error.get("message"), str)
-        ]
+    errors = _ci_value(data, "errors") if isinstance(data, dict) else None
+    if isinstance(errors, list) and errors:
+        messages: list[str] = []
+        for error in errors:
+            if not isinstance(error, dict):
+                continue
+            message = _ci_value(error, "message")
+            if isinstance(message, str):
+                messages.append(message)
         detail = "; ".join(messages) if messages else "no error message supplied by the API"
         _raise_graphql(
             status,
@@ -128,18 +174,25 @@ def interpret_graphql(status: int, text: str, schema: str, secret: str = "") -> 
         )
 
     if not 200 <= status < 300:
+        description = _description_from_body(text)
+        if description:
+            message = f"BigDataCloud GraphQL error {status} on '{schema}': {description}"
+        else:
+            message = f"BigDataCloud GraphQL error {status} on '{schema}'."
         _raise_graphql(
             status,
             schema,
-            f"BigDataCloud GraphQL error {status} on '{schema}'.",
+            message,
             [],
             secret,
             text,
-            description=None,
+            description=description,
         )
     if not isinstance(data, dict):
         return {}
-    payload = data.get("data", {})
+    payload = _ci_value(data, "data")
+    if payload is None:
+        payload = {}
     return payload if isinstance(payload, dict) else {}
 
 
@@ -151,7 +204,9 @@ def _present(value: str | None) -> str | None:
 
 
 def _require(label: str, value: str) -> str:
-    if not isinstance(value, str) or not value.strip():
+    if not isinstance(value, str):
+        raise ConfigurationError(f"{label} must be text.")
+    if not value.strip():
         raise ConfigurationError(f"{label} must not be empty.")
     return value
 
@@ -226,7 +281,7 @@ def _country_info_request(
     code = _require("country_code", country_code)
     document, variables = _operation(
         "countryInfo",
-        [("code", "String", code), ("locale", "String", _present(locale))],
+        [("code", "String!", code), ("locale", "String", _present(locale))],
         "isoAlpha2 name callingCode currency { code name } "
         "wbRegion { value } wbIncomeLevel { value }",
     )
@@ -269,6 +324,7 @@ def _location_data_request(
     configure: Callable[[LocationDataQueryBuilder], None] | None,
     locale: str | None,
 ) -> tuple[str, str, dict[str, Any], str]:
+    check_coords(latitude, longitude)
     builder = LocationDataQueryBuilder()
     if configure is None:
         builder.country().locality().timezone()
@@ -306,7 +362,7 @@ def _phone_number_request(
     document, variables = _operation(
         "phoneNumber",
         [
-            ("number", "String", number),
+            ("number", "String!", number),
             ("ip", "String", _present(ip)),
             ("countryCode", "String", _present(country_code)),
             ("locale", "String", _present(locale)),
@@ -366,9 +422,10 @@ def _inetnum_request(ip: str | None, selection: str) -> tuple[str, str, dict[str
 _Request = tuple[str, str, dict[str, Any], str]
 
 
-def _call(client: GraphQLClient, request: _Request) -> Any:
+def _call(client: GraphQLClient, request: _Request) -> dict[str, Any]:
     schema, document, variables, key = request
-    return _pick(client._execute(schema, document, variables), key)
+    found = _pick(client._execute(schema, document, variables), key)
+    return cast(dict[str, Any], found)
 
 
 class GraphQLClient:
@@ -548,12 +605,35 @@ async def _acall(client: AsyncGraphQLClient, request: _Request) -> Any:
     return _pick(data, key)
 
 
+def _schedule(client: AsyncGraphQLClient, request: _Request) -> Coroutine[Any, Any, Any]:
+    """Validate while the method runs, then return a coroutine for the caller to await."""
+
+    async def _run() -> Any:
+        return await _acall(client, request)
+
+    return _run()
+
+
+def _schedule_raw(
+    client: AsyncGraphQLClient,
+    schema: str,
+    query: str,
+    variables: dict[str, Any] | None,
+) -> Coroutine[Any, Any, dict[str, Any]]:
+    _body(schema, query, variables, None)
+
+    async def _run() -> dict[str, Any]:
+        return await client._execute(schema, query, variables)
+
+    return _run()
+
+
 class AsyncGraphQLClient:
     """Asynchronous GraphQL client.
 
-    Methods are ``async def`` and return the same objects as :class:`GraphQLClient`.
-    Argument values are GraphQL variables. A raw document passed to ``query`` is
-    sent unchanged.
+    Helpers return coroutines and check arguments before the caller awaits, matching
+    the REST groups. Argument values are GraphQL variables. A raw document passed
+    to ``query`` is sent unchanged.
     """
 
     def __init__(self, transport: AsyncTransport) -> None:
@@ -563,24 +643,29 @@ class AsyncGraphQLClient:
         self.verification = AsyncVerificationGraphQL(self)
         self.network_engineering = AsyncNetworkEngineeringGraphQL(self)
 
-    async def query(
+    def query(
         self,
         schema: str,
         query: str,
         variables: dict[str, Any] | None = None,
         operation_name: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> Coroutine[Any, Any, dict[str, Any]]:
         """Generic escape hatch: ``await graphql(schema, query, variables)``."""
-        return await self._execute(schema, query, variables, operation_name)
+        _body(schema, query, variables, operation_name)
 
-    async def __call__(
+        async def _run() -> dict[str, Any]:
+            return await self._execute(schema, query, variables, operation_name)
+
+        return _run()
+
+    def __call__(
         self,
         schema: str,
         query: str,
         variables: dict[str, Any] | None = None,
         operation_name: str | None = None,
-    ) -> dict[str, Any]:
-        return await self.query(schema, query, variables, operation_name)
+    ) -> Coroutine[Any, Any, dict[str, Any]]:
+        return self.query(schema, query, variables, operation_name)
 
     async def _execute(
         self,
@@ -593,6 +678,10 @@ class AsyncGraphQLClient:
         status, text = await self._transport.request_text("POST", path, json_body=body, retry=False)
         return _finish(path, status, text, self._transport._api_key)
 
+    async def aclose(self) -> None:
+        """Close is owned by the parent client, which shares this transport."""
+        return None
+
 
 class AsyncIpGeolocationGraphQL:
     """Async GraphQL queries for the IP Geolocation package."""
@@ -600,36 +689,38 @@ class AsyncIpGeolocationGraphQL:
     def __init__(self, client: AsyncGraphQLClient) -> None:
         self._c = client
 
-    async def ip_data(
+    def ip_data(
         self,
         ip: str | None = None,
         configure: Callable[[IpDataQueryBuilder], None] | None = None,
         locale: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> Coroutine[Any, Any, dict[str, Any]]:
         """Query ``ipData``. Omit ``ip`` to use the caller's address."""
-        return await _acall(self._c, _ip_data_request(ip, configure, locale))
+        return _schedule(self._c, _ip_data_request(ip, configure, locale))
 
-    async def country_info(self, country_code: str, locale: str | None = None) -> dict[str, Any]:
+    def country_info(
+        self, country_code: str, locale: str | None = None
+    ) -> Coroutine[Any, Any, dict[str, Any]]:
         """Query ``countryInfo`` for an ISO country code."""
-        return await _acall(self._c, _country_info_request(country_code, locale))
+        return _schedule(self._c, _country_info_request(country_code, locale))
 
-    async def user_agent(self, user_agent_string: str) -> dict[str, Any]:
+    def user_agent(self, user_agent_string: str) -> Coroutine[Any, Any, dict[str, Any]]:
         """Query ``userAgent``."""
-        return await _acall(self._c, _user_agent_request(user_agent_string))
+        return _schedule(self._c, _user_agent_request(user_agent_string))
 
-    async def asn_info(self, asn: str, locale: str | None = None) -> dict[str, Any]:
+    def asn_info(self, asn: str, locale: str | None = None) -> Coroutine[Any, Any, dict[str, Any]]:
         """Query ``asnInfo``."""
-        return await _acall(self._c, _asn_info_request(asn, locale))
+        return _schedule(self._c, _asn_info_request(asn, locale))
 
-    async def timezone_info(self, iana_time_zone_id: str) -> dict[str, Any]:
+    def timezone_info(self, iana_time_zone_id: str) -> Coroutine[Any, Any, dict[str, Any]]:
         """Query ``timezoneInfo`` for an IANA time zone id."""
-        return await _acall(self._c, _timezone_info_request(iana_time_zone_id))
+        return _schedule(self._c, _timezone_info_request(iana_time_zone_id))
 
-    async def query_raw(
+    def query_raw(
         self, query: str, variables: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
+    ) -> Coroutine[Any, Any, dict[str, Any]]:
         """Send a raw document to the IP Geolocation schema."""
-        return await self._c._execute("ip-geolocation", query, variables)
+        return _schedule_raw(self._c, "ip-geolocation", query, variables)
 
 
 class AsyncReverseGeocodingGraphQL:
@@ -638,20 +729,20 @@ class AsyncReverseGeocodingGraphQL:
     def __init__(self, client: AsyncGraphQLClient) -> None:
         self._c = client
 
-    async def location_data(
+    def location_data(
         self,
         latitude: float,
         longitude: float,
         configure: Callable[[LocationDataQueryBuilder], None] | None = None,
         locale: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> Coroutine[Any, Any, dict[str, Any]]:
         """Query ``locationData``."""
-        return await _acall(self._c, _location_data_request(latitude, longitude, configure, locale))
+        return _schedule(self._c, _location_data_request(latitude, longitude, configure, locale))
 
-    async def query_raw(
+    def query_raw(
         self, query: str, variables: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
-        return await self._c._execute("reverse-geocoding", query, variables)
+    ) -> Coroutine[Any, Any, dict[str, Any]]:
+        return _schedule_raw(self._c, "reverse-geocoding", query, variables)
 
 
 class AsyncVerificationGraphQL:
@@ -660,24 +751,24 @@ class AsyncVerificationGraphQL:
     def __init__(self, client: AsyncGraphQLClient) -> None:
         self._c = client
 
-    async def email_verification(self, email_address: str) -> dict[str, Any]:
+    def email_verification(self, email_address: str) -> Coroutine[Any, Any, dict[str, Any]]:
         """Query ``emailVerification``."""
-        return await _acall(self._c, _email_verification_request(email_address))
+        return _schedule(self._c, _email_verification_request(email_address))
 
-    async def phone_number(
+    def phone_number(
         self,
         phone_number: str,
         country_code: str | None = None,
         ip: str | None = None,
         locale: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> Coroutine[Any, Any, dict[str, Any]]:
         """Query ``phoneNumber``. Pass ``ip`` or ``country_code`` when you have them."""
-        return await _acall(self._c, _phone_number_request(phone_number, country_code, ip, locale))
+        return _schedule(self._c, _phone_number_request(phone_number, country_code, ip, locale))
 
-    async def query_raw(
+    def query_raw(
         self, query: str, variables: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
-        return await self._c._execute("phone-email", query, variables)
+    ) -> Coroutine[Any, Any, dict[str, Any]]:
+        return _schedule_raw(self._c, "phone-email", query, variables)
 
 
 class AsyncNetworkEngineeringGraphQL:
@@ -686,30 +777,34 @@ class AsyncNetworkEngineeringGraphQL:
     def __init__(self, client: AsyncGraphQLClient) -> None:
         self._c = client
 
-    async def asn_info_full(
+    def asn_info_full(
         self,
         asn: str,
         configure: Callable[[AsnInfoFullQueryBuilder], None] | None = None,
         locale: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> Coroutine[Any, Any, dict[str, Any]]:
         """Query ``asnInfoFull``."""
-        return await _acall(self._c, _asn_info_full_request(asn, configure, locale))
+        return _schedule(self._c, _asn_info_full_request(asn, configure, locale))
 
-    async def network_by_ip(self, ip: str, locale: str | None = None) -> dict[str, Any]:
+    def network_by_ip(
+        self, ip: str, locale: str | None = None
+    ) -> Coroutine[Any, Any, dict[str, Any]]:
         """Query ``network`` for an IP address."""
-        return await _acall(self._c, _network_by_ip_request(ip, locale))
+        return _schedule(self._c, _network_by_ip_request(ip, locale))
 
-    async def ipv4(
+    def ipv4(
         self, selection: str = "totalAddresses totalAnnounced totalBogon"
-    ) -> dict[str, Any]:
+    ) -> Coroutine[Any, Any, dict[str, Any]]:
         """Query ``ipV4``, the GraphQL twin of address-space-stats-ipv4."""
-        return await _acall(self._c, _ipv4_request(selection))
+        return _schedule(self._c, _ipv4_request(selection))
 
-    async def inetnum(self, ip: str | None = None, selection: str = "__typename") -> dict[str, Any]:
+    def inetnum(
+        self, ip: str | None = None, selection: str = "__typename"
+    ) -> Coroutine[Any, Any, dict[str, Any]]:
         """Query ``inetnum``. The default selection is ``__typename``."""
-        return await _acall(self._c, _inetnum_request(ip, selection))
+        return _schedule(self._c, _inetnum_request(ip, selection))
 
-    async def query_raw(
+    def query_raw(
         self, query: str, variables: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
-        return await self._c._execute("network-engineering", query, variables)
+    ) -> Coroutine[Any, Any, dict[str, Any]]:
+        return _schedule_raw(self._c, "network-engineering", query, variables)

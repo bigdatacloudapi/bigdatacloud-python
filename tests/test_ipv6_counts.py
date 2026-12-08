@@ -21,7 +21,7 @@ def test_ipv6_confidence_total_addresses_is_exact():
     assert decoded.network is not None
     assert decoded.network.total_addresses == CONFIDENCE_TOTAL
     assert type(decoded.network.total_addresses) is int
-    assert decoded.ip == "2001:db8:4860::8888"
+    assert decoded.ip == "2001:db8::1"
 
 
 def test_ipv6_network_by_cidr_counts_are_exact():

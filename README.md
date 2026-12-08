@@ -53,7 +53,7 @@ export BIGDATACLOUD_API_KEY=your-key-here
 
 Do not put the key in browser or mobile-app code. The keyed API is for server-side use. For browsers and apps, use the keyless client libraries on the [SDK page](https://www.bigdatacloud.com/docs/sdks): JavaScript, React, Vue, React Native, Swift, Kotlin, and Flutter.
 
-`BigDataCloudClient` also accepts `base_url` (default `https://api-bdc.net`), `timeout` (default 30 seconds), `max_retries` (default 2), and an `httpx` client. Retries apply to idempotent GETs, and only after a network error or a 500, 502, 503, or 504.
+`BigDataCloudClient` also accepts `base_url` (default `https://api-bdc.net`), `timeout` (default 30 seconds for the whole attempt, including the response body), `max_retries` (default 2, so three attempts in total), and an `httpx` client. The base URL must be `https`, except `http` on `localhost`, `127.0.0.1`, or `[::1]`. Retries apply to idempotent GETs, and only after a network error or any 5xx response. A 429 or any other 4xx is not retried, and neither is GraphQL POST. Redirects are not followed. A client you supply is not closed by the SDK.
 
 ## All endpoints
 
@@ -151,7 +151,7 @@ except BigDataCloudError as err:
     print(err.kind, err.status_code)
 ```
 
-The key is removed from exception text. At most the first four characters can remain.
+The key is removed from exception text and replaced with `[redacted]`. No prefix of the key remains.
 
 ## Raw and extra fields
 
@@ -163,8 +163,6 @@ print(geo.raw["ip"])
 print(geo.extra.get("zzUnknownFutureField"))
 print(geo.country.extra)
 ```
-
-`client.request("/data/ip-geolocation", {"ip": "54.91.86.70"})` returns the parsed JSON for a path under the data prefix. Use it when you want the document itself rather than a typed object.
 
 ## GraphQL
 

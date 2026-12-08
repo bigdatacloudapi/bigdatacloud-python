@@ -14,11 +14,10 @@ This project follows [Semantic Versioning](https://semver.org/).
 - Every documented response field, including `is_anycast`, `mail_server_domain`, `deployment_extent_km`, user-agent version parts, and the nested locality, FIPS, carrier, and CIDR fields.
 - `raw` and `extra` on every typed object, so a field the SDK does not model yet is still reachable. Missing booleans and numbers stay `None`.
 - Typed errors with a stable `kind`: `Configuration`, `InvalidKey`, `QuotaExceeded`, `AccessDenied`, `NotFound`, `InvalidRequest`, `Server`, and `Network`.
-- `client.request(path, params)` for a `GET` under `/data/` that returns parsed JSON.
 - GraphQL roots `asn_info`, `ipv4`, and `inetnum`, plus `client.graphql(schema, query, variables)`.
 - `AsyncGraphQLClient`, used by `AsyncBigDataCloudClient`, with `async def` methods.
 - CI type-checks a sync and async usage snippet with mypy.
-- Retries for idempotent GETs on network errors and HTTP 500, 502, 503, and 504.
+- Retries for idempotent GETs on network errors and any 5xx response. The default is three attempts in total.
 - GitHub Actions CI, Dependabot, and a release workflow. The release job is gated by the `release` environment and does not publish on its own.
 
 ### Changed
@@ -39,6 +38,13 @@ This project follows [Semantic Versioning](https://semver.org/).
 ### Deprecated
 
 - `network_engineering.get_asn_info_extended` is a deprecated alias of `get_asn_info_full`.
+
+### Breaking
+
+- Page sizes: version 1.x sent `batchSize=25` (15 for the rank list). This version omits the parameter unless you set it, so the server default of 10 applies. Callers that step `offset` by 25 skip rows.
+- `from bigdatacloud.client import BigDataCloudException` and `from bigdatacloud.models.network import HazardReportResponse` raise `ImportError`.
+- `BigDataCloudException`'s constructor signature has changed.
+- Removed `client.request()`. The package covers exactly the 26 public endpoints.
 
 ### Removed
 

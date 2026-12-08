@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 import warnings
 from collections.abc import Coroutine
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 import httpx
 
@@ -21,7 +21,6 @@ from ._validate import (
     optional_int,
     optional_text,
     require_text,
-    validate_data_path,
 )
 from .errors import ConfigurationError, ServerError
 from .graphql.client import AsyncGraphQLClient, GraphQLClient
@@ -55,6 +54,7 @@ from .models.verification import (
 )
 
 T = TypeVar("T")
+R = TypeVar("R")
 
 DEFAULT_BASE_URL = "https://api-bdc.net"
 _MAX_PEER_BATCH = 50
@@ -71,9 +71,12 @@ __all__ = [
 
 
 def _check_key(api_key: str) -> str:
-    if not isinstance(api_key, str) or not api_key.strip():
-        raise ConfigurationError("API key must not be empty.")
-    return api_key
+    if not isinstance(api_key, str):
+        raise ConfigurationError("API key must be printable ASCII.")
+    cleaned = api_key.strip()
+    if not cleaned or any(ord(char) < 0x21 or ord(char) > 0x7E for char in cleaned):
+        raise ConfigurationError("API key must be printable ASCII.")
+    return cleaned
 
 
 def _check_timeout(timeout: float) -> float:
@@ -137,8 +140,8 @@ def _required_page(batch_size: int | None, offset: int | None) -> tuple[int, int
     if offset is None:
         offset = 0
     return (
-        check_int("batchSize", batch_size, maximum=_MAX_PEER_BATCH),
-        check_int("offset", offset),
+        check_int("batchSize", batch_size, maximum=_MAX_PEER_BATCH, minimum=0),
+        check_int("offset", offset, minimum=0),
     )
 
 
@@ -181,11 +184,6 @@ class BigDataCloudClient:
         path = f"/data/{endpoint}"
         data = self._transport.get_json(path, clean_params(params))
         return _as_model(model, data, path)
-
-    def request(self, path: str, params: dict[str, Any] | None = None) -> Any:
-        """GET a path under ``/data/`` and return the parsed JSON, unmodelled."""
-        target = validate_data_path(path)
-        return self._transport.get_json(target, clean_params(params))
 
     def close(self) -> None:
         """Close the underlying HTTP connections when this client owns them."""
@@ -240,11 +238,6 @@ class AsyncBigDataCloudClient:
         data = await self._transport.get_json(path, clean_params(params))
         return _as_model(model, data, path)
 
-    async def request(self, path: str, params: dict[str, Any] | None = None) -> Any:
-        """GET a path under ``/data/`` and return the parsed JSON, unmodelled."""
-        target = validate_data_path(path)
-        return await self._transport.get_json(target, clean_params(params))
-
     async def aclose(self) -> None:
         """Close the underlying HTTP connections when this client owns them."""
         await self._transport.aclose()
@@ -262,7 +255,7 @@ class AsyncBigDataCloudClient:
 class IpGeolocationApi:
     """IP Geolocation package. Twelve endpoints."""
 
-    def __init__(self, client: BigDataCloudClient | AsyncBigDataCloudClient):
+    def __init__(self, client: BigDataCloudClient) -> None:
         self._c = client
 
     def get(
@@ -383,7 +376,7 @@ class IpGeolocationApi:
 class ReverseGeocodingApi:
     """Reverse Geocoding package. Three endpoints."""
 
-    def __init__(self, client: BigDataCloudClient | AsyncBigDataCloudClient):
+    def __init__(self, client: BigDataCloudClient) -> None:
         self._c = client
 
     def reverse_geocode(
@@ -435,7 +428,7 @@ class ReverseGeocodingApi:
 class VerificationApi:
     """Phone and email verification. Three endpoints."""
 
-    def __init__(self, client: BigDataCloudClient | AsyncBigDataCloudClient):
+    def __init__(self, client: BigDataCloudClient) -> None:
         self._c = client
 
     def validate_phone(
@@ -481,7 +474,7 @@ class VerificationApi:
 class NetworkEngineeringApi:
     """Network Engineering package. Eight endpoints."""
 
-    def __init__(self, client: BigDataCloudClient | AsyncBigDataCloudClient):
+    def __init__(self, client: BigDataCloudClient) -> None:
         self._c = client
 
     def get_asn_info_full(
@@ -496,7 +489,7 @@ class NetworkEngineeringApi:
             {
                 "asn": require_text("asn", asn),
                 "localityLanguage": optional_text(locality_language),
-                "peersCap": optional_int("peersCap", peers_cap, maximum=_MAX_PEERS_CAP),
+                "peersCap": optional_int("peersCap", peers_cap, maximum=_MAX_PEERS_CAP, minimum=0),
             },
             AsnInfoResponse,
         )
@@ -568,8 +561,10 @@ class NetworkEngineeringApi:
         return self._c._get(
             "asn-rank-list",
             {
-                "batchSize": optional_int("batchSize", batch_size, maximum=_MAX_LIST_BATCH),
-                "offset": optional_int("offset", offset),
+                "batchSize": optional_int(
+                    "batchSize", batch_size, maximum=_MAX_LIST_BATCH, minimum=0
+                ),
+                "offset": optional_int("offset", offset, minimum=0),
                 "sort": optional_text(sort),
                 "order": optional_text(order),
                 "localityLanguage": optional_text(locality_language),
@@ -596,8 +591,10 @@ class NetworkEngineeringApi:
                 "asn": optional_text(asn),
                 "isv4": ipv4,
                 "bogonsOnly": bogons_only,
-                "batchSize": optional_int("batchSize", batch_size, maximum=_MAX_LIST_BATCH),
-                "offset": optional_int("offset", offset),
+                "batchSize": optional_int(
+                    "batchSize", batch_size, maximum=_MAX_LIST_BATCH, minimum=0
+                ),
+                "offset": optional_int("offset", offset, minimum=0),
                 "sort": optional_text(sort),
                 "order": optional_text(order),
                 "localityLanguage": optional_text(locality_language),
@@ -623,12 +620,15 @@ class NetworkEngineeringApi:
             "network-by-cidr",
             {
                 "cidr": require_text("cidr", cidr),
-                "depthLimit": optional_int("depthLimit", depth_limit),
+                "depthLimit": optional_int("depthLimit", depth_limit, minimum=1),
                 "localityLanguage": optional_text(locality_language),
                 "subnetsBatchSize": optional_int(
-                    "subnetsBatchSize", subnets_batch_size, maximum=_MAX_SUBNETS_BATCH
+                    "subnetsBatchSize",
+                    subnets_batch_size,
+                    maximum=_MAX_SUBNETS_BATCH,
+                    minimum=0,
                 ),
-                "subnetsOffset": optional_int("subnetsOffset", subnets_offset),
+                "subnetsOffset": optional_int("subnetsOffset", subnets_offset, minimum=0),
             },
             NetworkByCidrResponse,
         )
@@ -646,8 +646,10 @@ class NetworkEngineeringApi:
         return self._c._get(
             "tor-exit-nodes-list",
             {
-                "batchSize": optional_int("batchSize", batch_size, maximum=_MAX_LIST_BATCH),
-                "offset": optional_int("offset", offset),
+                "batchSize": optional_int(
+                    "batchSize", batch_size, maximum=_MAX_LIST_BATCH, minimum=0
+                ),
+                "offset": optional_int("offset", offset, minimum=0),
                 "sort": optional_text(sort),
                 "order": optional_text(order),
                 "localityLanguage": optional_text(locality_language),
@@ -656,9 +658,9 @@ class NetworkEngineeringApi:
         )
 
 
-def _coro(value: Any) -> Any:
+def _coro(value: R) -> Coroutine[Any, Any, R]:
     """The async client's ``_get`` returns a coroutine. The annotation says so."""
-    return value
+    return cast(Coroutine[Any, Any, R], value)
 
 
 class AsyncIpGeolocationApi:
@@ -669,7 +671,7 @@ class AsyncIpGeolocationApi:
     """
 
     def __init__(self, client: AsyncBigDataCloudClient) -> None:
-        self._api = IpGeolocationApi(client)
+        self._api = IpGeolocationApi(cast(BigDataCloudClient, client))
 
     def get(
         self, ip: str | None = None, locality_language: str | None = None
@@ -742,7 +744,7 @@ class AsyncReverseGeocodingApi:
     """Reverse geocoding methods for :class:`AsyncBigDataCloudClient`."""
 
     def __init__(self, client: AsyncBigDataCloudClient) -> None:
-        self._api = ReverseGeocodingApi(client)
+        self._api = ReverseGeocodingApi(cast(BigDataCloudClient, client))
 
     def reverse_geocode(
         self, latitude: float, longitude: float, locality_language: str | None = None
@@ -766,7 +768,7 @@ class AsyncVerificationApi:
     """Phone and email methods for :class:`AsyncBigDataCloudClient`."""
 
     def __init__(self, client: AsyncBigDataCloudClient) -> None:
-        self._api = VerificationApi(client)
+        self._api = VerificationApi(cast(BigDataCloudClient, client))
 
     def validate_phone(
         self, phone_number: str, country_code: str, locality_language: str | None = None
@@ -789,7 +791,7 @@ class AsyncNetworkEngineeringApi:
     """Network engineering methods for :class:`AsyncBigDataCloudClient`."""
 
     def __init__(self, client: AsyncBigDataCloudClient) -> None:
-        self._api = NetworkEngineeringApi(client)
+        self._api = NetworkEngineeringApi(cast(BigDataCloudClient, client))
 
     def get_asn_info_full(
         self,

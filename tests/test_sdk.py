@@ -292,7 +292,8 @@ class TestErrors:
             )
         assert SECRET not in str(exc.value)
         assert SECRET not in exc.value.response_body
-        assert SECRET[:4] in str(exc.value)
+        assert "[redacted]" in str(exc.value)
+        assert SECRET[:4] not in str(exc.value)
 
 
 class TestValidation:
@@ -315,23 +316,8 @@ class TestValidation:
                 client.ip_geolocation.get_asn_info("  ")
             with pytest.raises(ConfigurationError):
                 client.verification.verify_email("")
-            with pytest.raises(ConfigurationError):
-                client.request("/graphql/ip-geolocation")
-            with pytest.raises(ConfigurationError):
-                client.request("https://api-bdc.net/data/ip-geolocation")
         finally:
             client.close()
-
-    def test_request_escape_hatch_returns_raw_json(self):
-        result, captured = run(
-            "sync",
-            {"ip": "example", "zzUnknownFutureField": "kept-by-passthrough"},
-            lambda c: c.request("/data/ip-geolocation", {"ip": EXAMPLE_IP}),
-        )
-        assert result["zzUnknownFutureField"] == "kept-by-passthrough"
-        assert captured[0].url.path == "/data/ip-geolocation"
-        assert "key" not in captured[0].url.params
-        assert captured[0].headers["x-bdc-key"] == "test-key"
 
     def test_deprecated_alias_warns_and_calls_full(self):
         with pytest.warns(DeprecationWarning, match="get_asn_info_full"):
@@ -541,9 +527,7 @@ class TestGraphQl:
 
     def test_graphql_invalid_key_joins_the_error_family(self):
         client, http = self._client(
-            json.dumps(
-                {"errors": [{"message": "access denied or your quota limit has been exceeded"}]}
-            ),
+            '{"Errors":[{"Message":"access denied or your quota limit has been exceeded"}]}',
             500,
         )
         try:
@@ -644,9 +628,11 @@ class TestLive:
 
     def test_hazard_report_records_is_anycast(self, client):
         report = client.ip_geolocation.get_hazard_report(EXAMPLE_IP)
-        # Logged for the owner: confirms whether the example address is anycast.
-        print(f"hazardReport.isAnycast={report.is_anycast!r}")
         assert report.is_anycast in (True, False, None)
+
+    def test_graphql_country_info(self, client):
+        info = client.graphql.ip_geolocation.country_info(EXAMPLE_COUNTRY_CODE)
+        assert isinstance(info, dict)
 
     def test_reverse_geocode(self, client):
         place = client.reverse_geocoding.reverse_geocode(EXAMPLE_LATITUDE, EXAMPLE_LONGITUDE)
