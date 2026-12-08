@@ -183,7 +183,7 @@ result = client.graphql.ip_geolocation.ip_data(
 print(result["locality"]["city"])
 ```
 
-Typed helpers send argument values as GraphQL variables (`$ip: String` and the same name in `variables`). The selection set stays in the document. `client.graphql(schema, query, variables)` sends a document exactly as you wrote it. On `AsyncBigDataCloudClient`, the same methods are `async def` and are awaited. The hazard-report helper does not request `isAnycast`; read that flag from `get_hazard_report` or `get_full`. `inetnum` defaults to `__typename` because its field list is not in the REST manifest. Pass `selection=` when you know the fields you need.
+Typed helpers send argument values as GraphQL variables (`$ip: String` and the same name in `variables`). The selection set stays in the document. `client.graphql(schema, query, variables)` sends a document exactly as you wrote it. On `AsyncBigDataCloudClient`, the same methods return coroutines. They check arguments before the caller awaits. The hazard-report helper does not request `isAnycast`; read that flag from `get_hazard_report` or `get_full`. `inetnum` defaults to `__typename` because its field list is not in the REST manifest. Pass `selection=` when you know the fields you need.
 
 ## Versioning and changelog
 
