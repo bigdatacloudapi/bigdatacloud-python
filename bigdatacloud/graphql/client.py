@@ -6,21 +6,91 @@ import inspect
 import json
 import re
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NoReturn
 from urllib.parse import urlsplit
 
-from ..errors import ConfigurationError, redact
+from ..errors import (
+    _GENERIC_KEY_DENIAL,
+    BigDataCloudError,
+    ConfigurationError,
+    redact,
+)
 from .builders import AsnInfoFullQueryBuilder, IpDataQueryBuilder, LocationDataQueryBuilder
 
 _SCHEMA = re.compile(r"^[a-z0-9-]+$")
 
 
-class BigDataCloudGraphQLException(Exception):
-    """Raised when a GraphQL response contains errors or is not JSON."""
+class BigDataCloudGraphQLException(BigDataCloudError):
+    """GraphQL failure. ``kind`` is one of the REST error kinds.
 
-    def __init__(self, message: str, errors: list):
-        super().__init__(message)
-        self.errors = errors
+    Callers can catch :class:`~bigdatacloud.errors.BigDataCloudError` and read
+    ``kind``. The historical name is this class.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        errors: list | None = None,
+        *,
+        kind: str,
+        status_code: int | None = None,
+        description: str | None = None,
+        endpoint: str | None = None,
+        body: str | None = None,
+    ) -> None:
+        super().__init__(
+            message,
+            kind=kind,
+            status_code=status_code,
+            description=description,
+            endpoint=endpoint,
+            body=body,
+        )
+        self.errors = list(errors or [])
+
+
+def graphql_kind(status: int, detail: str) -> str:
+    """Classify a GraphQL failure.
+
+    An invalid key arrives as HTTP 500 with the generic access-denied sentence.
+    A used-up monthly quota arrives as HTTP 403 with text that contains both
+    "monthly" and "reached".
+    """
+    text = detail.lower()
+    if "monthly" in text and "reached" in text:
+        return "QuotaExceeded"
+    if _GENERIC_KEY_DENIAL in text:
+        return "InvalidKey"
+    if status == 403:
+        return "AccessDenied"
+    if status == 404:
+        return "NotFound"
+    if status >= 500:
+        return "Server"
+    return "InvalidRequest"
+
+
+def _raise_graphql(
+    status: int,
+    schema: str,
+    message: str,
+    errors: list,
+    secret: str,
+    body: str,
+    *,
+    description: str | None,
+    cause: BaseException | None = None,
+) -> NoReturn:
+    kind = graphql_kind(status, description or message)
+    raise BigDataCloudGraphQLException(
+        redact(secret, message),
+        errors,
+        kind=kind,
+        status_code=status,
+        description=redact(secret, description) if description else None,
+        endpoint=schema,
+        body=redact(secret, body),
+    ) from cause
 
 
 def interpret_graphql(status: int, text: str, schema: str, secret: str = "") -> dict[str, Any]:
@@ -28,14 +98,16 @@ def interpret_graphql(status: int, text: str, schema: str, secret: str = "") -> 
     try:
         data = json.loads(text) if text else None
     except ValueError as exc:
-        raise BigDataCloudGraphQLException(
-            redact(
-                secret,
-                f"BigDataCloud GraphQL returned a non-JSON response from "
-                f"'{schema}' (HTTP {status}).",
-            ),
+        _raise_graphql(
+            status,
+            schema,
+            f"BigDataCloud GraphQL returned a non-JSON response from '{schema}' (HTTP {status}).",
             [],
-        ) from exc
+            secret,
+            text,
+            description=None,
+            cause=exc,
+        )
 
     errors = data.get("errors") if isinstance(data, dict) else None
     if errors:
@@ -45,15 +117,25 @@ def interpret_graphql(status: int, text: str, schema: str, secret: str = "") -> 
             if isinstance(error, dict) and isinstance(error.get("message"), str)
         ]
         detail = "; ".join(messages) if messages else "no error message supplied by the API"
-        raise BigDataCloudGraphQLException(
-            redact(secret, f"GraphQL error on '{schema}': {detail}"),
-            errors,
+        _raise_graphql(
+            status,
+            schema,
+            f"GraphQL error on '{schema}': {detail}",
+            errors if isinstance(errors, list) else [],
+            secret,
+            text,
+            description=detail,
         )
 
     if not 200 <= status < 300:
-        raise BigDataCloudGraphQLException(
-            redact(secret, f"BigDataCloud GraphQL error {status} on '{schema}'."),
+        _raise_graphql(
+            status,
+            schema,
+            f"BigDataCloud GraphQL error {status} on '{schema}'.",
             [],
+            secret,
+            text,
+            description=None,
         )
     if not isinstance(data, dict):
         return {}
@@ -62,8 +144,28 @@ def interpret_graphql(status: int, text: str, schema: str, secret: str = "") -> 
 
 
 def _quote(value: str) -> str:
-    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
-    return f'"{escaped}"'
+    """Quote a GraphQL string, including control characters.
+
+    Values are still interpolated. Callers that build their own document should
+    pass GraphQL variables instead.
+    """
+    pieces: list[str] = []
+    for char in value:
+        if char == "\\":
+            pieces.append("\\\\")
+        elif char == '"':
+            pieces.append('\\"')
+        elif char == "\n":
+            pieces.append("\\n")
+        elif char == "\r":
+            pieces.append("\\r")
+        elif char == "\t":
+            pieces.append("\\t")
+        elif ord(char) < 0x20:
+            pieces.append(f"\\u{ord(char):04x}")
+        else:
+            pieces.append(char)
+    return '"' + "".join(pieces) + '"'
 
 
 def _selection(field: str, args: list[tuple[str, str | None]], selection: str) -> str:
@@ -73,14 +175,18 @@ def _selection(field: str, args: list[tuple[str, str | None]], selection: str) -
 
 
 def _pick(result: Any, key: str) -> Any:
+    def _lookup(data: Any) -> Any:
+        if not isinstance(data, dict):
+            return None
+        return data.get(key)
+
     if inspect.isawaitable(result):
 
         async def _inner() -> Any:
-            data = await result
-            return data[key]
+            return _lookup(await result)
 
         return _inner()
-    return result[key]
+    return _lookup(result)
 
 
 class GraphQLClient:

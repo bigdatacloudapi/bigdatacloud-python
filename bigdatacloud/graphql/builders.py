@@ -80,23 +80,25 @@ class IpDataQueryBuilder:
         self._b.nested(
             "hazardReport",
             _QB()
+            .add("securityThreat")
             .add("isKnownAsTorServer")
             .add("isKnownAsVpn")
             .add("isKnownAsProxy")
-            .add("isSpamhausDrop")
-            .add("isSpamhausEdrop")
-            .add("isSpamhausAsnDrop")
-            .add("isBlacklistedUceprotect")
-            .add("isBlacklistedBlocklistDe")
             .add("isKnownAsMailServer")
             .add("mailServerDomain")
             .add("isKnownAsPublicRouter")
             .add("isBogon")
             .add("isUnreachable")
+            .add("isSpamhausDrop")
+            .add("isSpamhausEdrop")
+            .add("isSpamhausAsnDrop")
+            .add("isBlacklistedUceprotect")
+            .add("isBlacklistedBlocklistDe")
             .add("hostingLikelihood")
             .add("isHostingAsn")
             .add("isCellular")
-            .add("iCloudPrivateRelay"),
+            .add("iCloudPrivateRelay")
+            .nested("userRisk", _QB().add("risk").add("description")),
         )
         return self
 

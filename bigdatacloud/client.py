@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import warnings
+from collections.abc import Coroutine
 from typing import Any, TypeVar
 
 import httpx
@@ -223,10 +224,10 @@ class AsyncBigDataCloudClient:
             max_retries=_check_retries(max_retries),
             http=http_client,
         )
-        self.ip_geolocation = IpGeolocationApi(self)
-        self.reverse_geocoding = ReverseGeocodingApi(self)
-        self.verification = VerificationApi(self)
-        self.network_engineering = NetworkEngineeringApi(self)
+        self.ip_geolocation = AsyncIpGeolocationApi(self)
+        self.reverse_geocoding = AsyncReverseGeocodingApi(self)
+        self.verification = AsyncVerificationApi(self)
+        self.network_engineering = AsyncNetworkEngineeringApi(self)
         self.graphql = GraphQLClient(self._transport)
 
     @classmethod
@@ -652,4 +653,266 @@ class NetworkEngineeringApi:
                 "localityLanguage": optional_text(locality_language),
             },
             TorExitNodesResponse,
+        )
+
+
+def _coro(value: Any) -> Any:
+    """The async client's ``_get`` returns a coroutine. The annotation says so."""
+    return value
+
+
+class AsyncIpGeolocationApi:
+    """IP Geolocation methods for :class:`AsyncBigDataCloudClient`.
+
+    Each method returns a coroutine. Validation still runs when the method is
+    called, before the caller awaits.
+    """
+
+    def __init__(self, client: AsyncBigDataCloudClient) -> None:
+        self._api = IpGeolocationApi(client)
+
+    def get(
+        self, ip: str | None = None, locality_language: str | None = None
+    ) -> Coroutine[Any, Any, IpGeolocationResponse]:
+        return _coro(self._api.get(ip, locality_language))
+
+    def get_with_confidence_area(
+        self, ip: str | None = None, locality_language: str | None = None
+    ) -> Coroutine[Any, Any, IpGeolocationWithConfidenceAreaResponse]:
+        return _coro(self._api.get_with_confidence_area(ip, locality_language))
+
+    def get_full(
+        self, ip: str | None = None, locality_language: str | None = None
+    ) -> Coroutine[Any, Any, IpGeolocationFullResponse]:
+        return _coro(self._api.get_full(ip, locality_language))
+
+    def get_country_by_ip(
+        self, ip: str | None = None, locality_language: str | None = None
+    ) -> Coroutine[Any, Any, CountryByIpResponse]:
+        return _coro(self._api.get_country_by_ip(ip, locality_language))
+
+    def get_country_info(
+        self, country_code: str, locality_language: str | None = None
+    ) -> Coroutine[Any, Any, CountryInfoResponse]:
+        return _coro(self._api.get_country_info(country_code, locality_language))
+
+    def get_hazard_report(self, ip: str | None = None) -> Coroutine[Any, Any, HazardReport]:
+        return _coro(self._api.get_hazard_report(ip))
+
+    def get_user_risk(self, ip: str | None = None) -> Coroutine[Any, Any, UserRiskResponse]:
+        return _coro(self._api.get_user_risk(ip))
+
+    def get_asn_info(
+        self, asn: str, locality_language: str | None = None
+    ) -> Coroutine[Any, Any, AsnInfoShortResponse]:
+        return _coro(self._api.get_asn_info(asn, locality_language))
+
+    def get_network_by_ip(
+        self, ip: str | None = None, locality_language: str | None = None
+    ) -> Coroutine[Any, Any, NetworkByIpResponse]:
+        return _coro(self._api.get_network_by_ip(ip, locality_language))
+
+    def get_timezone_by_iana_id(
+        self,
+        iana_time_zone_id: str,
+        utc_reference: int | None = None,
+        *,
+        utc_reference_seconds: int | None = None,
+    ) -> Coroutine[Any, Any, TimezoneResponse]:
+        if utc_reference_seconds is not None:
+            warnings.warn(
+                "utc_reference_seconds is deprecated; use utc_reference",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            if utc_reference is None:
+                utc_reference = utc_reference_seconds
+        return _coro(self._api.get_timezone_by_iana_id(iana_time_zone_id, utc_reference))
+
+    def get_timezone_by_ip(
+        self, ip: str | None = None, utc_reference: int | None = None
+    ) -> Coroutine[Any, Any, TimezoneResponse]:
+        return _coro(self._api.get_timezone_by_ip(ip, utc_reference))
+
+    def parse_user_agent(self, user_agent_string: str) -> Coroutine[Any, Any, UserAgentResponse]:
+        return _coro(self._api.parse_user_agent(user_agent_string))
+
+
+class AsyncReverseGeocodingApi:
+    """Reverse geocoding methods for :class:`AsyncBigDataCloudClient`."""
+
+    def __init__(self, client: AsyncBigDataCloudClient) -> None:
+        self._api = ReverseGeocodingApi(client)
+
+    def reverse_geocode(
+        self, latitude: float, longitude: float, locality_language: str | None = None
+    ) -> Coroutine[Any, Any, ReverseGeocodeResponse]:
+        return _coro(self._api.reverse_geocode(latitude, longitude, locality_language))
+
+    def reverse_geocode_with_timezone(
+        self, latitude: float, longitude: float, locality_language: str | None = None
+    ) -> Coroutine[Any, Any, ReverseGeocodeWithTimezoneResponse]:
+        return _coro(
+            self._api.reverse_geocode_with_timezone(latitude, longitude, locality_language)
+        )
+
+    def get_timezone_by_location(
+        self, latitude: float, longitude: float, utc_reference: int | None = None
+    ) -> Coroutine[Any, Any, TimezoneResponse]:
+        return _coro(self._api.get_timezone_by_location(latitude, longitude, utc_reference))
+
+
+class AsyncVerificationApi:
+    """Phone and email methods for :class:`AsyncBigDataCloudClient`."""
+
+    def __init__(self, client: AsyncBigDataCloudClient) -> None:
+        self._api = VerificationApi(client)
+
+    def validate_phone(
+        self, phone_number: str, country_code: str, locality_language: str | None = None
+    ) -> Coroutine[Any, Any, PhoneValidationResponse]:
+        return _coro(self._api.validate_phone(phone_number, country_code, locality_language))
+
+    def validate_phone_by_ip(
+        self,
+        phone_number: str,
+        ip: str | None = None,
+        locality_language: str | None = None,
+    ) -> Coroutine[Any, Any, PhoneValidationByIpResponse]:
+        return _coro(self._api.validate_phone_by_ip(phone_number, ip, locality_language))
+
+    def verify_email(self, email_address: str) -> Coroutine[Any, Any, EmailVerificationResponse]:
+        return _coro(self._api.verify_email(email_address))
+
+
+class AsyncNetworkEngineeringApi:
+    """Network engineering methods for :class:`AsyncBigDataCloudClient`."""
+
+    def __init__(self, client: AsyncBigDataCloudClient) -> None:
+        self._api = NetworkEngineeringApi(client)
+
+    def get_asn_info_full(
+        self,
+        asn: str,
+        locality_language: str | None = None,
+        peers_cap: int | None = None,
+    ) -> Coroutine[Any, Any, AsnInfoResponse]:
+        return _coro(self._api.get_asn_info_full(asn, locality_language, peers_cap))
+
+    def get_asn_info_extended(
+        self,
+        asn: str,
+        locality_language: str | None = None,
+        peers_cap: int | None = None,
+    ) -> Coroutine[Any, Any, AsnInfoResponse]:
+        warnings.warn(
+            "get_asn_info_extended is deprecated; use get_asn_info_full",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return _coro(self._api.get_asn_info_full(asn, locality_language, peers_cap))
+
+    def get_receiving_from(
+        self,
+        asn: str,
+        batch_size: int = 10,
+        offset: int = 0,
+        locality_language: str | None = None,
+    ) -> Coroutine[Any, Any, AsnPeersResponse]:
+        return _coro(self._api.get_receiving_from(asn, batch_size, offset, locality_language))
+
+    def get_transit_to(
+        self,
+        asn: str,
+        batch_size: int = 10,
+        offset: int = 0,
+        locality_language: str | None = None,
+    ) -> Coroutine[Any, Any, AsnTransitResponse]:
+        return _coro(self._api.get_transit_to(asn, batch_size, offset, locality_language))
+
+    def get_asn_rank_list(
+        self,
+        batch_size: int | None = None,
+        offset: int | None = None,
+        *,
+        sort: str | None = None,
+        order: str | None = None,
+        locality_language: str | None = None,
+    ) -> Coroutine[Any, Any, AsnRankListResponse]:
+        return _coro(
+            self._api.get_asn_rank_list(
+                batch_size,
+                offset,
+                sort=sort,
+                order=order,
+                locality_language=locality_language,
+            )
+        )
+
+    def get_bgp_prefixes(
+        self,
+        asn: str | None = None,
+        ipv4: bool | None = None,
+        batch_size: int | None = None,
+        offset: int | None = None,
+        *,
+        bogons_only: bool | None = None,
+        sort: str | None = None,
+        order: str | None = None,
+        locality_language: str | None = None,
+    ) -> Coroutine[Any, Any, PrefixesListResponse]:
+        return _coro(
+            self._api.get_bgp_prefixes(
+                asn,
+                ipv4,
+                batch_size,
+                offset,
+                bogons_only=bogons_only,
+                sort=sort,
+                order=order,
+                locality_language=locality_language,
+            )
+        )
+
+    def get_address_space_stats_ipv4(
+        self,
+    ) -> Coroutine[Any, Any, AddressSpaceStatsIpv4Response]:
+        return _coro(self._api.get_address_space_stats_ipv4())
+
+    def get_networks_by_cidr(
+        self,
+        cidr: str,
+        locality_language: str | None = None,
+        *,
+        depth_limit: int | None = None,
+        subnets_batch_size: int | None = None,
+        subnets_offset: int | None = None,
+    ) -> Coroutine[Any, Any, NetworkByCidrResponse]:
+        return _coro(
+            self._api.get_networks_by_cidr(
+                cidr,
+                locality_language,
+                depth_limit=depth_limit,
+                subnets_batch_size=subnets_batch_size,
+                subnets_offset=subnets_offset,
+            )
+        )
+
+    def get_tor_exit_nodes(
+        self,
+        batch_size: int | None = None,
+        offset: int | None = None,
+        *,
+        sort: str | None = None,
+        order: str | None = None,
+        locality_language: str | None = None,
+    ) -> Coroutine[Any, Any, TorExitNodesResponse]:
+        return _coro(
+            self._api.get_tor_exit_nodes(
+                batch_size,
+                offset,
+                sort=sort,
+                order=order,
+                locality_language=locality_language,
+            )
         )

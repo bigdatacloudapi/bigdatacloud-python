@@ -7,7 +7,6 @@ or the stored body. At most the first four characters may remain after redaction
 from __future__ import annotations
 
 import json
-import re
 
 
 def redact(secret: str, text: str) -> str:
@@ -80,19 +79,23 @@ class _StatusError(BigDataCloudError):
 
 
 class InvalidKeyError(_StatusError):
-    """403 whose description indicates a missing, invalid, or unauthorised key."""
+    """403 whose description is the generic access-denied sentence.
+
+    That sentence is what the API returns for a missing, invalid, blacklisted,
+    or not-entitled key. GraphQL can return the same sentence with HTTP 500.
+    """
 
     kind_name = "InvalidKey"
 
 
 class QuotaExceededError(_StatusError):
-    """403 whose description indicates the monthly quota or limit was exceeded."""
+    """403 whose description says the monthly request amount has been reached."""
 
     kind_name = "QuotaExceeded"
 
 
 class AccessDeniedError(_StatusError):
-    """403 whose description matches neither an invalid key nor a quota limit."""
+    """403 that is neither the monthly-quota sentence nor the generic key sentence."""
 
     kind_name = "AccessDenied"
 
@@ -104,7 +107,12 @@ class NotFoundError(_StatusError):
 
 
 class InvalidRequestError(_StatusError):
-    """400, 405, and other 4xx responses, including an invalid IP address."""
+    """400, 401, 405, 406, and other 4xx responses, including an invalid IP address.
+
+    The API does not send HTTP 401. A 401, 405, or 406 appears in the body's
+    ``status`` field, or as the HTTP status of a rejected request that is not
+    an authentication failure.
+    """
 
     kind_name = "InvalidRequest"
 
@@ -140,33 +148,41 @@ def _description_from_body(body: str) -> str | None:
     return None
 
 
+# The API uses this sentence for a missing, invalid, blacklisted, or not-entitled key.
+_GENERIC_KEY_DENIAL = "access denied or your quota limit has been exceeded"
+
+
+def classify_status(status_code: int, description: str | None) -> type[_StatusError]:
+    """Map an HTTP status and description to a typed error class.
+
+    On 403, monthly quota is the description that contains both "monthly" and
+    "reached". The generic access-denied sentence is an invalid key. Any other
+    403 is access denied. The word "quota" on its own is not enough. HTTP 401
+    is an invalid request: the API does not use 401 for authentication.
+    """
+    text = (description or "").lower()
+    if status_code == 403:
+        if "monthly" in text and "reached" in text:
+            return QuotaExceededError
+        if _GENERIC_KEY_DENIAL in text:
+            return InvalidKeyError
+        return AccessDeniedError
+    if status_code == 404:
+        return NotFoundError
+    if status_code >= 500:
+        return ServerError
+    return InvalidRequestError
+
+
 def error_from_response(
     status_code: int,
     endpoint: str,
     body: str,
     secret: str = "",
 ) -> BigDataCloudError:
-    """Build the typed error for an HTTP response.
-
-    403 classification checks the quota pattern first. The documented sentence
-    mentions both "access denied" and "quota limit", and the quota wording is
-    the more specific signal when both appear.
-    """
+    """Build the typed error for an HTTP response."""
     description = _description_from_body(body)
-    text = (description or "").lower()
-    if status_code == 403:
-        if re.search(r"quota|limit|exceed", text):
-            cls: type[_StatusError] = QuotaExceededError
-        elif re.search(r"key|unauthori|access denied", text):
-            cls = InvalidKeyError
-        else:
-            cls = AccessDeniedError
-    elif status_code == 404:
-        cls = NotFoundError
-    elif status_code >= 500:
-        cls = ServerError
-    else:
-        cls = InvalidRequestError
+    cls = classify_status(status_code, description)
 
     if description:
         message = f"BigDataCloud API error {status_code} on '{endpoint}': {description}"

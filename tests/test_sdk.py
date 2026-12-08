@@ -31,6 +31,7 @@ from bigdatacloud import (
 from bigdatacloud._version import package_version
 from bigdatacloud.client import USER_AGENT
 from bigdatacloud.graphql.builders import IpDataQueryBuilder
+from bigdatacloud.graphql.client import _pick, _quote
 from bigdatacloud.models.common import GeoPoint
 from tests.conftest import run
 
@@ -110,32 +111,63 @@ class TestNullsAndPassthrough:
 
 
 class TestErrors:
-    def test_quota_description_is_quota_exceeded(self):
+    def test_monthly_quota_text_is_quota_exceeded(self):
+        description = "the maximum allowed amount of monthly api requests has been reached"
         with pytest.raises(QuotaExceededError) as exc:
             run(
                 "sync",
-                {
-                    "status": 403,
-                    "description": "access denied or your quota limit has been exceeded",
-                },
+                {"status": 403, "description": description},
                 lambda c: c.ip_geolocation.get(EXAMPLE_IP),
                 status=403,
             )
         err = exc.value
         assert err.kind == "QuotaExceeded"
         assert err.status_code == 403
-        assert err.api_description == "access denied or your quota limit has been exceeded"
-        assert "quota limit" in str(err)
+        assert err.api_description == description
+        assert "monthly" in str(err)
 
-    def test_invalid_key_description(self):
+    def test_generic_access_denied_sentence_is_invalid_key(self):
+        description = "access denied or your quota limit has been exceeded"
         with pytest.raises(InvalidKeyError) as exc:
+            run(
+                "sync",
+                {"status": 403, "description": description},
+                lambda c: c.ip_geolocation.get(EXAMPLE_IP),
+                status=403,
+            )
+        assert exc.value.kind == "InvalidKey"
+        assert exc.value.api_description == description
+
+    def test_quota_word_alone_is_access_denied(self):
+        with pytest.raises(AccessDeniedError) as exc:
+            run(
+                "sync",
+                {"status": 403, "description": "quota exceeded"},
+                lambda c: c.ip_geolocation.get(EXAMPLE_IP),
+                status=403,
+            )
+        assert exc.value.kind == "AccessDenied"
+
+    def test_invalid_key_wording_without_the_generic_sentence_is_access_denied(self):
+        with pytest.raises(AccessDeniedError) as exc:
             run(
                 "sync",
                 {"status": 403, "description": "invalid api key"},
                 lambda c: c.ip_geolocation.get(EXAMPLE_IP),
                 status=403,
             )
-        assert exc.value.kind == "InvalidKey"
+        assert exc.value.kind == "AccessDenied"
+
+    def test_http_401_is_invalid_request(self):
+        with pytest.raises(InvalidRequestError) as exc:
+            run(
+                "sync",
+                {"status": 401, "description": "unauthorized"},
+                lambda c: c.ip_geolocation.get(EXAMPLE_IP),
+                status=401,
+            )
+        assert exc.value.kind == "InvalidRequest"
+        assert exc.value.status_code == 401
 
     def test_access_denied_when_description_matches_neither(self):
         with pytest.raises(AccessDeniedError) as exc:
@@ -226,7 +258,7 @@ class TestErrors:
         http = httpx.Client(transport=httpx.MockTransport(handler))
         client = BigDataCloudClient("test-key", http_client=http, max_retries=2)
         try:
-            with pytest.raises(InvalidKeyError):
+            with pytest.raises(AccessDeniedError):
                 client.ip_geolocation.get(EXAMPLE_IP)
         finally:
             client.close()
@@ -408,6 +440,10 @@ class TestGraphQl:
     def test_new_roots_and_hazard_selection_omits_is_anycast(self):
         selection = IpDataQueryBuilder().hazard_report().build()
         assert "isAnycast" not in selection
+        assert "securityThreat" in selection
+        assert "userRisk" in selection
+        assert "risk" in selection
+        assert "description" in selection
         assert "isKnownAsTorServer" in selection
         assert "iCloudPrivateRelay" in selection
 
@@ -438,6 +474,64 @@ class TestGraphQl:
         posted = captured[0].read().decode()
         assert "ipV4" in posted
         assert "isAnycast" not in posted
+
+    def test_missing_graphql_field_is_none(self):
+        client, http = self._client(json.dumps({"data": {}}))
+        try:
+            assert client.graphql.network_engineering.ipv4() is None
+        finally:
+            client.close()
+            http.close()
+        assert _pick({"data": {}}, "missing") is None
+        assert _pick("not-a-dict", "ipV4") is None
+
+    def test_quote_escapes_control_characters(self):
+        quoted = _quote('line\nnext\r\t"end')
+        assert "\n" not in quoted
+        assert "\r" not in quoted
+        assert quoted == '"line\\nnext\\r\\t\\"end"'
+
+    def test_graphql_invalid_key_joins_the_error_family(self):
+        client, http = self._client(
+            json.dumps(
+                {"errors": [{"message": "access denied or your quota limit has been exceeded"}]}
+            ),
+            500,
+        )
+        try:
+            with pytest.raises(BigDataCloudGraphQLException) as exc:
+                client.graphql._execute("ip-geolocation", "{ ipData { ip } }")
+        finally:
+            client.close()
+            http.close()
+        assert isinstance(exc.value, BigDataCloudError)
+        assert exc.value.kind == "InvalidKey"
+        assert exc.value.status_code == 500
+
+    def test_graphql_monthly_quota_is_quota_exceeded(self):
+        client, http = self._client(
+            json.dumps(
+                {
+                    "errors": [
+                        {
+                            "message": (
+                                "the maximum allowed amount of monthly api requests has been reached"
+                            )
+                        }
+                    ]
+                }
+            ),
+            403,
+        )
+        try:
+            with pytest.raises(BigDataCloudGraphQLException) as exc:
+                client.graphql._execute("ip-geolocation", "{ ipData { ip } }")
+        finally:
+            client.close()
+            http.close()
+        assert isinstance(exc.value, BigDataCloudError)
+        assert exc.value.kind == "QuotaExceeded"
+        assert exc.value.status_code == 403
 
 
 class TestConfidenceArea:

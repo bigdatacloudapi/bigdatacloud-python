@@ -30,6 +30,17 @@ def read(paths, **kw):
         except OSError: pass
     return out
 def norm(s): return re.sub(r'[^a-z0-9]','',s.lower())
+PATH_LIT=re.compile(r'/(data|graphql)/([A-Za-z0-9_-]+)')
+def public_slugs(M):
+    """Slugs a path literal may use: REST ids and the last segment of each REST path.
+    Derived from the manifest. No route name is hard-coded here."""
+    slugs=set()
+    for e in M.get('restEndpoints') or []:
+        if e.get('id'): slugs.add(e['id'])
+        path=e.get('path') or ''
+        if isinstance(path,str) and path.strip('/'):
+            slugs.add(path.strip('/').split('/')[-1])
+    return slugs
 def flat(fields,prefix=''):
     for f in fields:
         yield f['name']
@@ -37,7 +48,7 @@ def flat(fields,prefix=''):
 def main():
     ap=argparse.ArgumentParser(); ap.add_argument('--manifest',required=True); ap.add_argument('--src',action='append',required=True)
     ap.add_argument('--docs',action='append',default=[]); ap.add_argument('--passthrough',action='store_true')
-    a=ap.parse_args(); M=json.load(open(a.manifest)); fails=[]; warns=[]
+    a=ap.parse_args(); M=json.load(open(a.manifest)); fails=[]; warns=[]; allowed=public_slugs(M)
     src=read(a.src,exts=EXT); blob='\n'.join(t for _,t in src); nblob=norm(blob)
     if not src: print('No source files found under',a.src); return 1
     for e in M['restEndpoints']:
@@ -69,6 +80,9 @@ def main():
                 if re.search(r'(?<![\d.])'+re.escape(ip)+r'(?![\d])',t): fails.append(f"banned example IP {ip} in {fp}")
             if re.search(r'[?&]key=',t) and fp.lower().endswith(('.md','.txt')): fails.append(f"query-string key shown in docs: {fp}")
             if '/data/countries' in t: fails.append(f"/data/countries referenced in {fp}")
+            for prefix,slug in PATH_LIT.findall(t):
+                if slug not in allowed:
+                    fails.append(f"non-public path /{prefix}/{slug} in {fp}")
     fails=list(dict.fromkeys(fails))
     for w in warns: print('WARN:',w)
     for f in fails: print('FAIL:',f)

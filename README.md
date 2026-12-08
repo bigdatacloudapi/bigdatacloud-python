@@ -101,12 +101,12 @@ for ring in split_into_polygons(geo.confidence_area):
     print(len(ring), ring[0].latitude, ring[0].longitude)
 ```
 
-Page through a list endpoint until a page comes back empty:
+Read up to three pages of the ASN rank list. `batch_size` can be as high as 1000:
 
 ```python
 offset = 0
-while True:
-    page = client.network_engineering.get_asn_rank_list(batch_size=10, offset=offset)
+for _page in range(3):
+    page = client.network_engineering.get_asn_rank_list(batch_size=100, offset=offset)
     if not page.asns:
         break
     for row in page.asns:
@@ -133,11 +133,11 @@ print(place.city, place.principal_subdivision, place.country_name)
 | kind | When |
 |---|---|
 | `Configuration` | No API key, or an argument rejected before the request |
-| `InvalidKey` | 403 and the description indicates an invalid, missing, or unauthorised key |
-| `QuotaExceeded` | 403 and the description indicates the quota or limit was exceeded |
-| `AccessDenied` | 403 that matches neither of those |
+| `InvalidKey` | 403 whose description is "access denied or your quota limit has been exceeded" (missing, invalid, or not-entitled key). GraphQL can return that sentence with HTTP 500 |
+| `QuotaExceeded` | 403 whose description contains both "monthly" and "reached" |
+| `AccessDenied` | any other 403 |
 | `NotFound` | 404 |
-| `InvalidRequest` | 400, 405, and other 4xx responses |
+| `InvalidRequest` | 400, 401, 405, 406, and other 4xx responses |
 | `Server` | 5xx after retries |
 | `Network` | Connection failure or timeout |
 
@@ -164,7 +164,7 @@ print(geo.extra.get("zzUnknownFutureField"))
 print(geo.country.extra)
 ```
 
-`client.request("/data/some-new-endpoint", {"ip": "54.91.86.70"})` returns the parsed JSON for a path under `/data/` that does not have a typed method yet.
+`client.request("/data/ip-geolocation", {"ip": "54.91.86.70"})` returns the parsed JSON for a path under the data prefix. Use it when you want the document itself rather than a typed object.
 
 ## GraphQL
 

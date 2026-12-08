@@ -28,7 +28,10 @@ This project follows [Semantic Versioning](https://semver.org/).
 - `validate_phone_by_ip` and `get_network_by_ip` take an optional `ip`. Omitting it means the caller's address.
 - `get_timezone_by_iana_id` names its second argument `utc_reference`. The old keyword `utc_reference_seconds` still works and warns.
 - The `User-Agent` version is read from the installed distribution, which comes from `pyproject.toml`.
-- 401 and 406 responses are reported as `InvalidRequest`. A 403 whose description mentions both access and quota is reported as `QuotaExceeded`.
+- HTTP 401, 405, and 406 are `InvalidRequest`. The API does not use HTTP 401 for a bad key.
+- A 403 whose description contains both "monthly" and "reached" is `QuotaExceeded`. The sentence "access denied or your quota limit has been exceeded" is `InvalidKey`. Any other 403 is `AccessDenied`.
+- GraphQL failures are `BigDataCloudError` values with a `kind`. The hazard-report selection includes `securityThreat` and `userRisk`, and does not request `isAnycast`.
+- `AsyncBigDataCloudClient` group methods are annotated as coroutines.
 
 ### Deprecated
 
