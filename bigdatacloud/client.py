@@ -24,7 +24,7 @@ from ._validate import (
     validate_data_path,
 )
 from .errors import ConfigurationError, ServerError
-from .graphql.client import GraphQLClient
+from .graphql.client import AsyncGraphQLClient, GraphQLClient
 from .models.ip_geolocation import (
     HazardReport,
     IpGeolocationFullResponse,
@@ -228,7 +228,7 @@ class AsyncBigDataCloudClient:
         self.reverse_geocoding = AsyncReverseGeocodingApi(self)
         self.verification = AsyncVerificationApi(self)
         self.network_engineering = AsyncNetworkEngineeringApi(self)
-        self.graphql = GraphQLClient(self._transport)
+        self.graphql = AsyncGraphQLClient(self._transport)
 
     @classmethod
     def from_environment(cls, **kwargs: Any) -> AsyncBigDataCloudClient:

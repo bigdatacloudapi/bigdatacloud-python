@@ -24,6 +24,8 @@ jobs:
         run: |
           python -m ruff check bigdatacloud tests samples
           python -m ruff format --check bigdatacloud tests samples
+      - name: Type check
+        run: python -m mypy --follow-imports=silent tests/typecheck/usage.py
       - name: Mocked tests
         run: python -m pytest -m "not live"
       - name: Coverage check

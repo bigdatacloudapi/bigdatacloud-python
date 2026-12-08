@@ -16,6 +16,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 - Typed errors with a stable `kind`: `Configuration`, `InvalidKey`, `QuotaExceeded`, `AccessDenied`, `NotFound`, `InvalidRequest`, `Server`, and `Network`.
 - `client.request(path, params)` for a `GET` under `/data/` that returns parsed JSON.
 - GraphQL roots `asn_info`, `ipv4`, and `inetnum`, plus `client.graphql(schema, query, variables)`.
+- `AsyncGraphQLClient`, used by `AsyncBigDataCloudClient`, with `async def` methods.
+- CI type-checks a sync and async usage snippet with mypy.
 - Retries for idempotent GETs on network errors and HTTP 500, 502, 503, and 504.
 - GitHub Actions CI, Dependabot, and a release workflow. The release job is gated by the `release` environment and does not publish on its own.
 
@@ -31,7 +33,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 - HTTP 401, 405, and 406 are `InvalidRequest`. The API does not use HTTP 401 for a bad key.
 - A 403 whose description contains both "monthly" and "reached" is `QuotaExceeded`. The sentence "access denied or your quota limit has been exceeded" is `InvalidKey`. Any other 403 is `AccessDenied`.
 - GraphQL failures are `BigDataCloudError` values with a `kind`. The hazard-report selection includes `securityThreat` and `userRisk`, and does not request `isAnycast`.
-- `AsyncBigDataCloudClient` group methods are annotated as coroutines.
+- GraphQL helpers send argument values as variables. Selection sets are unchanged.
+- `AsyncBigDataCloudClient` REST group methods are annotated as coroutines. Its GraphQL methods are `async def`.
 
 ### Deprecated
 

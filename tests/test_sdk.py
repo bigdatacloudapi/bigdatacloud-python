@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 
@@ -31,7 +32,7 @@ from bigdatacloud import (
 from bigdatacloud._version import package_version
 from bigdatacloud.client import USER_AGENT
 from bigdatacloud.graphql.builders import IpDataQueryBuilder
-from bigdatacloud.graphql.client import _pick, _quote
+from bigdatacloud.graphql.client import _pick
 from bigdatacloud.models.common import GeoPoint
 from tests.conftest import run
 
@@ -485,11 +486,58 @@ class TestGraphQl:
         assert _pick({"data": {}}, "missing") is None
         assert _pick("not-a-dict", "ipV4") is None
 
-    def test_quote_escapes_control_characters(self):
-        quoted = _quote('line\nnext\r\t"end')
-        assert "\n" not in quoted
-        assert "\r" not in quoted
-        assert quoted == '"line\\nnext\\r\\t\\"end"'
+    def test_argument_values_are_graphql_variables(self):
+        nasty = 'say "hi" {not a field}\nnext'
+        captured: list[httpx.Request] = []
+        client, http = self._client(
+            json.dumps({"data": {"ipData": {"locality": {"city": "Sydney"}}}}),
+            captured=captured,
+        )
+        try:
+            client.graphql.ip_geolocation.ip_data(nasty, lambda query: query.locality())
+            client.graphql.ip_geolocation.ip_data("plain", lambda query: query.locality())
+        finally:
+            client.close()
+            http.close()
+        first = json.loads(captured[0].content)
+        second = json.loads(captured[1].content)
+        assert first["query"] == second["query"]
+        assert nasty not in first["query"]
+        assert "{not a field}" not in first["query"]
+        assert '"' not in first["query"]
+        assert "\n" not in first["query"]
+        assert first["variables"]["ip"] == nasty
+        assert second["variables"]["ip"] == "plain"
+        assert "$ip: String" in first["query"]
+        assert "ip: $ip" in first["query"]
+        assert "locality" in first["query"]
+        assert "isAnycast" not in first["query"]
+
+        async_captured: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            async_captured.append(request)
+            return httpx.Response(
+                200,
+                content=json.dumps({"data": {"ipData": {"locality": {"city": "Sydney"}}}}),
+            )
+
+        async def exercise() -> None:
+            async_http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+            async_client = AsyncBigDataCloudClient(
+                "test-key", http_client=async_http, max_retries=0
+            )
+            try:
+                await async_client.graphql.ip_geolocation.ip_data(
+                    nasty, lambda query: query.locality()
+                )
+            finally:
+                await async_client.aclose()
+
+        asyncio.run(exercise())
+        posted = json.loads(async_captured[0].content)
+        assert posted["query"] == first["query"]
+        assert posted["variables"]["ip"] == nasty
 
     def test_graphql_invalid_key_joins_the_error_family(self):
         client, http = self._client(

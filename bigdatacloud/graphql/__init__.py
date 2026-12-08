@@ -1,8 +1,9 @@
 from .builders import AsnInfoFullQueryBuilder, IpDataQueryBuilder, LocationDataQueryBuilder
-from .client import BigDataCloudGraphQLException, GraphQLClient
+from .client import AsyncGraphQLClient, BigDataCloudGraphQLException, GraphQLClient
 
 __all__ = [
     "AsnInfoFullQueryBuilder",
+    "AsyncGraphQLClient",
     "BigDataCloudGraphQLException",
     "GraphQLClient",
     "IpDataQueryBuilder",

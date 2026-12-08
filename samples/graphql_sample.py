@@ -57,7 +57,8 @@ print("network", client.graphql.network_engineering.network_by_ip(EXAMPLE_IP))
 
 raw = client.graphql(
     "ip-geolocation",
-    f'{{ ipData(ip: "{EXAMPLE_IP}") {{ locality {{ city }} country {{ name }} }} }}',
+    "query ($ip: String) { ipData(ip: $ip) { locality { city } country { name } } }",
+    {"ip": EXAMPLE_IP},
 )
 print("raw", raw)
 
