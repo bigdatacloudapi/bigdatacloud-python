@@ -1,24 +1,26 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "bigdatacloud"
-version = "1.1.1"
+version = "2.0.0"
 description = "Official Python SDK for BigDataCloud APIs — IP Geolocation, Reverse Geocoding, Phone & Email Verification, Network Engineering"
 readme = "README.md"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "BigDataCloud Pty Ltd", email = "support@bigdatacloud.com" }]
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 dependencies = ["httpx>=0.24"]
 keywords = ["ip-geolocation", "reverse-geocoding", "bigdatacloud", "geolocation", "network-engineering"]
 classifiers = [
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Typing :: Typed",
     "Intended Audience :: Developers",
     "Topic :: Internet",
 ]
@@ -34,3 +36,22 @@ dev = ["pytest", "pytest-asyncio", "respx"]
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["bigdatacloud*"]
+
+[tool.setuptools.package-data]
+bigdatacloud = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "live: calls the live API; skipped unless BIGDATACLOUD_API_KEY is set",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["bigdatacloud", "tests", "samples"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+ignore = ["E501"]

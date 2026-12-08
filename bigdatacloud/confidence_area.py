@@ -8,12 +8,13 @@ polygon, that polygon is complete and a new one begins.
 
 Do NOT treat the entire array as a single polygon ring.
 """
+
 from __future__ import annotations
-from typing import List
+
 from .models.common import GeoPoint
 
 
-def split_into_polygons(points: List[GeoPoint]) -> List[List[GeoPoint]]:
+def split_into_polygons(points: list[GeoPoint] | None) -> list[list[GeoPoint]]:
     """
     Splits a flat confidence area point list into individual closed polygon rings.
 
@@ -23,7 +24,7 @@ def split_into_polygons(points: List[GeoPoint]) -> List[List[GeoPoint]]:
 
     Example::
 
-        geo = client.ip_geolocation.get_full("1.1.1.1")
+        geo = client.ip_geolocation.get_full("54.91.86.70")
         polygons = split_into_polygons(geo.confidence_area)
         for ring in polygons:
             print(f"Polygon with {len(ring)} points")
@@ -33,14 +34,15 @@ def split_into_polygons(points: List[GeoPoint]) -> List[List[GeoPoint]]:
     if not points:
         return []
 
-    polygons: List[List[GeoPoint]] = []
-    current: List[GeoPoint] = []
+    polygons: list[list[GeoPoint]] = []
+    current: list[GeoPoint] = []
 
     for point in points:
         if current:
             first = current[0]
-            if _approx_equal(first.latitude, point.latitude) and \
-               _approx_equal(first.longitude, point.longitude):
+            if _approx_equal(first.latitude, point.latitude) and _approx_equal(
+                first.longitude, point.longitude
+            ):
                 current.append(point)  # include the closing point
                 if len(current) >= 4:  # minimum: 3 distinct + 1 closing
                     polygons.append(current)
@@ -56,10 +58,12 @@ def split_into_polygons(points: List[GeoPoint]) -> List[List[GeoPoint]]:
     return polygons
 
 
-def is_multi_polygon(points: List[GeoPoint]) -> bool:
+def is_multi_polygon(points: list[GeoPoint] | None) -> bool:
     """Returns True when the confidence area encodes more than one polygon."""
     return len(split_into_polygons(points)) > 1
 
 
-def _approx_equal(a: float, b: float, tolerance: float = 1e-5) -> bool:
+def _approx_equal(a: float | None, b: float | None, tolerance: float = 1e-5) -> bool:
+    if a is None or b is None:
+        return False
     return abs(a - b) < tolerance

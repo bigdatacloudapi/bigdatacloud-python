@@ -1,88 +1,159 @@
-"""GraphQL client — one sub-client per API package."""
+"""GraphQL client. The key is sent on ``x-bdc-key``, never in the URL."""
+
 from __future__ import annotations
+
+import inspect
 import json
-from typing import Any, Callable, Dict, Optional
-import httpx
-from .builders import IpDataQueryBuilder, LocationDataQueryBuilder, AsnInfoFullQueryBuilder
+import re
+from collections.abc import Callable
+from typing import Any
+from urllib.parse import urlsplit
+
+from ..errors import ConfigurationError, redact
+from .builders import AsnInfoFullQueryBuilder, IpDataQueryBuilder, LocationDataQueryBuilder
+
+_SCHEMA = re.compile(r"^[a-z0-9-]+$")
 
 
 class BigDataCloudGraphQLException(Exception):
-    """Raised when a GraphQL response contains errors."""
+    """Raised when a GraphQL response contains errors or is not JSON."""
+
     def __init__(self, message: str, errors: list):
         super().__init__(message)
         self.errors = errors
 
 
-class GraphQLClient:
-    """
-    GraphQL interface — one sub-client per API package.
-    Each package has its own dedicated endpoint; queries cannot cross packages.
+def interpret_graphql(status: int, text: str, schema: str, secret: str = "") -> dict[str, Any]:
+    """Turn a GraphQL HTTP response into the ``data`` object."""
+    try:
+        data = json.loads(text) if text else None
+    except ValueError as exc:
+        raise BigDataCloudGraphQLException(
+            redact(
+                secret,
+                f"BigDataCloud GraphQL returned a non-JSON response from "
+                f"'{schema}' (HTTP {status}).",
+            ),
+            [],
+        ) from exc
 
-    Example::
-
-        result = client.graphql.ip_geolocation.ip_data("1.1.1.1",
-            lambda q: q.locality().confidence())
-        print(result["locality"]["city"])
-
-    For full control, send raw queries::
-
-        data = client.graphql.ip_geolocation.query_raw(
-            '{ ipData(ip: "1.1.1.1") { locality { city } } }'
+    errors = data.get("errors") if isinstance(data, dict) else None
+    if errors:
+        messages = [
+            error["message"]
+            for error in errors
+            if isinstance(error, dict) and isinstance(error.get("message"), str)
+        ]
+        detail = "; ".join(messages) if messages else "no error message supplied by the API"
+        raise BigDataCloudGraphQLException(
+            redact(secret, f"GraphQL error on '{schema}': {detail}"),
+            errors,
         )
+
+    if not 200 <= status < 300:
+        raise BigDataCloudGraphQLException(
+            redact(secret, f"BigDataCloud GraphQL error {status} on '{schema}'."),
+            [],
+        )
+    if not isinstance(data, dict):
+        return {}
+    payload = data.get("data", {})
+    return payload if isinstance(payload, dict) else {}
+
+
+def _quote(value: str) -> str:
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
+def _selection(field: str, args: list[tuple[str, str | None]], selection: str) -> str:
+    parts = [f"{name}: {value}" for name, value in args if value is not None]
+    rendered = f"({', '.join(parts)})" if parts else ""
+    return f"{{ {field}{rendered} {{ {selection} }} }}"
+
+
+def _pick(result: Any, key: str) -> Any:
+    if inspect.isawaitable(result):
+
+        async def _inner() -> Any:
+            data = await result
+            return data[key]
+
+        return _inner()
+    return result[key]
+
+
+class GraphQLClient:
+    """GraphQL for all four packages, plus a generic ``query`` escape hatch.
+
+    Calling the client runs a raw document::
+
+        client.graphql("ip-geolocation", "{ ipData { ipAddress } }")
     """
 
-    def __init__(self, http: httpx.Client, api_key: str):
-        self._http = http
-        self._api_key = api_key
+    def __init__(self, transport: Any):
+        self._transport = transport
         self.ip_geolocation = IpGeolocationGraphQL(self)
         self.reverse_geocoding = ReverseGeocodingGraphQL(self)
         self.verification = VerificationGraphQL(self)
         self.network_engineering = NetworkEngineeringGraphQL(self)
 
-    def _execute(self, endpoint: str, query: str) -> Dict[str, Any]:
-        """Execute a GraphQL query against a package endpoint."""
-        url = f"graphql/{endpoint}?key={self._api_key}"
-        response = self._http.post(
-            url,
-            content=json.dumps({"query": query}),
-            headers={"Content-Type": "application/json"},
-        )
+    def query(
+        self,
+        schema: str,
+        query: str,
+        variables: dict[str, Any] | None = None,
+        operation_name: str | None = None,
+    ) -> dict[str, Any]:
+        """Generic escape hatch: ``graphql(schema, query, variables)``."""
+        return self._execute(schema, query, variables, operation_name)
 
-        try:
-            data = response.json()
-        except ValueError as exc:
-            # Non-JSON body (gateway HTML error page, truncated response, etc.)
-            raise BigDataCloudGraphQLException(
-                f"BigDataCloud GraphQL returned a non-JSON response from "
-                f"'{endpoint}' (HTTP {response.status_code}).",
-                [],
-            ) from exc
+    def __call__(
+        self,
+        schema: str,
+        query: str,
+        variables: dict[str, Any] | None = None,
+        operation_name: str | None = None,
+    ) -> dict[str, Any]:
+        return self.query(schema, query, variables, operation_name)
 
-        # GraphQL errors arrive with HTTP 400 as well as 200, so the errors
-        # array must be checked before the status code.
-        errors = data.get("errors") if isinstance(data, dict) else None
-        if errors:
-            messages = [
-                e["message"] for e in errors
-                if isinstance(e, dict) and isinstance(e.get("message"), str)
-            ]
-            detail = "; ".join(messages) if messages else \
-                "no error message supplied by the API"
-            raise BigDataCloudGraphQLException(
-                f"GraphQL error on '{endpoint}': {detail}", errors
-            )
+    def _execute(
+        self,
+        schema: str,
+        query: str,
+        variables: dict[str, Any] | None = None,
+        operation_name: str | None = None,
+    ) -> Any:
+        if not isinstance(schema, str) or not _SCHEMA.match(schema):
+            raise ConfigurationError("GraphQL schema name is not valid.")
+        if not isinstance(query, str) or not query.strip():
+            raise ConfigurationError("GraphQL query must not be empty.")
+        body: dict[str, Any] = {"query": query}
+        if variables is not None:
+            body["variables"] = variables
+        if operation_name:
+            body["operationName"] = operation_name
+        path = f"/graphql/{schema}"
+        result = self._transport.request_text("POST", path, json_body=body, retry=False)
+        secret = getattr(self._transport, "_api_key", "")
 
-        # No GraphQL errors array, but the transport still failed.
-        if not response.is_success:
-            raise BigDataCloudGraphQLException(
-                f"BigDataCloud GraphQL error {response.status_code} on '{endpoint}'.",
-                [],
-            )
+        def _finish(status: int, text: str) -> dict[str, Any]:
+            endpoint = urlsplit(path).path
+            return interpret_graphql(status, text, endpoint or schema, secret)
 
-        return data.get("data", {}) if isinstance(data, dict) else {}
+        if inspect.isawaitable(result):
 
-    def close(self):
-        self._http.close()
+            async def _done() -> dict[str, Any]:
+                status, text = await result
+                return _finish(status, text)
+
+            return _done()
+        status, text = result
+        return _finish(status, text)
+
+    def close(self) -> None:
+        """Close is owned by the parent client, which shares this transport."""
+        return None
 
 
 class IpGeolocationGraphQL:
@@ -93,47 +164,73 @@ class IpGeolocationGraphQL:
 
     def ip_data(
         self,
-        ip: Optional[str] = None,
-        configure: Optional[Callable[[IpDataQueryBuilder], None]] = None,
-        locale: str = "en",
-    ) -> Dict[str, Any]:
-        """
-        Query ipData — the primary IP Geolocation GraphQL query.
-        Use the builder to select exactly the fields you need.
-
-        Example::
-
-            result = client.graphql.ip_geolocation.ip_data("1.1.1.1",
-                lambda q: q.locality().confidence().country(lambda c: c.flag_emoji()))
-            print(result["locality"]["city"])
-        """
+        ip: str | None = None,
+        configure: Callable[[IpDataQueryBuilder], None] | None = None,
+        locale: str | None = None,
+    ) -> dict[str, Any]:
+        """Query ``ipData``. Omit ``ip`` to use the caller's address."""
         builder = IpDataQueryBuilder()
         if configure is None:
             builder.lat_lng().confidence().country().locality().timezone()
         else:
             configure(builder)
-        ip_arg = f'ip: "{ip}", ' if ip else ""
-        query = f'{{ ipData({ip_arg}locale: "{locale}") {{ {builder.build()} }} }}'
-        return self._c._execute("ip-geolocation", query)["ipData"]
+        query = _selection(
+            "ipData",
+            [("ip", _quote(ip) if ip else None), ("locale", _quote(locale) if locale else None)],
+            builder.build(),
+        )
+        return _pick(self._c._execute("ip-geolocation", query), "ipData")
 
-    def country_info(self, country_code: str, locale: str = "en") -> Dict[str, Any]:
-        """Query countryInfo — detailed country information by ISO code."""
-        query = f'{{ countryInfo(code: "{country_code}", locale: "{locale}") {{ isoAlpha2 name callingCode currency {{ code name }} wbRegion {{ value }} wbIncomeLevel {{ value }} }} }}'
-        return self._c._execute("ip-geolocation", query)["countryInfo"]
+    def country_info(self, country_code: str, locale: str | None = None) -> dict[str, Any]:
+        """Query ``countryInfo`` for an ISO country code."""
+        if not country_code or not country_code.strip():
+            raise ConfigurationError("country_code must not be empty.")
+        query = _selection(
+            "countryInfo",
+            [
+                ("code", _quote(country_code)),
+                ("locale", _quote(locale) if locale else None),
+            ],
+            "isoAlpha2 name callingCode currency { code name } "
+            "wbRegion { value } wbIncomeLevel { value }",
+        )
+        return _pick(self._c._execute("ip-geolocation", query), "countryInfo")
 
-    def user_agent(self, user_agent_string: str) -> Dict[str, Any]:
-        """Query userAgent — parses a User-Agent string."""
-        escaped = user_agent_string.replace('"', '\\"')
-        query = f'{{ userAgent(ua: "{escaped}") {{ device os family isMobile isSpider userAgentDisplay }} }}'
-        return self._c._execute("ip-geolocation", query)["userAgent"]
+    def user_agent(self, user_agent_string: str) -> dict[str, Any]:
+        """Query ``userAgent``."""
+        if not user_agent_string or not user_agent_string.strip():
+            raise ConfigurationError("user_agent_string must not be empty.")
+        query = _selection(
+            "userAgent",
+            [("ua", _quote(user_agent_string))],
+            "device os family isMobile isSpider userAgentDisplay",
+        )
+        return _pick(self._c._execute("ip-geolocation", query), "userAgent")
 
-    def timezone_info(self, iana_time_zone_id: str) -> Dict[str, Any]:
-        """Query timezoneInfo — timezone details by IANA ID."""
-        query = f'{{ timezoneInfo(timeZoneId: "{iana_time_zone_id}") {{ ianaTimeId displayName utcOffset utcOffsetSeconds isDaylightSavingTime localTime }} }}'
-        return self._c._execute("ip-geolocation", query)["timezoneInfo"]
+    def asn_info(self, asn: str, locale: str | None = None) -> dict[str, Any]:
+        """Query ``asnInfo``."""
+        if not asn or not asn.strip():
+            raise ConfigurationError("asn must not be empty.")
+        query = _selection(
+            "asnInfo",
+            [("asn", _quote(asn)), ("locale", _quote(locale) if locale else None)],
+            "asn asnNumeric organisation name registry rank rankText totalIpv4Addresses",
+        )
+        return _pick(self._c._execute("ip-geolocation", query), "asnInfo")
 
-    def query_raw(self, query: str) -> Dict[str, Any]:
-        """Send a raw GraphQL query string to the IP Geolocation endpoint."""
+    def timezone_info(self, iana_time_zone_id: str) -> dict[str, Any]:
+        """Query ``timezoneInfo`` for an IANA time zone id."""
+        if not iana_time_zone_id or not iana_time_zone_id.strip():
+            raise ConfigurationError("time zone id must not be empty.")
+        query = _selection(
+            "timezoneInfo",
+            [("timeZoneId", _quote(iana_time_zone_id))],
+            "ianaTimeId displayName utcOffset utcOffsetSeconds isDaylightSavingTime localTime utcTime",
+        )
+        return _pick(self._c._execute("ip-geolocation", query), "timezoneInfo")
+
+    def query_raw(self, query: str) -> dict[str, Any]:
+        """Send a raw document to the IP Geolocation schema."""
         return self._c._execute("ip-geolocation", query)
 
 
@@ -147,49 +244,71 @@ class ReverseGeocodingGraphQL:
         self,
         latitude: float,
         longitude: float,
-        configure: Optional[Callable[[LocationDataQueryBuilder], None]] = None,
-        locale: str = "en",
-    ) -> Dict[str, Any]:
-        """
-        Query locationData — resolves GPS coordinates to locality, country, and timezone.
-
-        Example::
-
-            result = client.graphql.reverse_geocoding.location_data(-33.87, 151.21,
-                lambda q: q.locality().country(lambda c: c.flag_emoji()).timezone())
-        """
+        configure: Callable[[LocationDataQueryBuilder], None] | None = None,
+        locale: str | None = None,
+    ) -> dict[str, Any]:
+        """Query ``locationData``."""
         builder = LocationDataQueryBuilder()
         if configure is None:
             builder.country().locality().timezone()
         else:
             configure(builder)
-        query = f'{{ locationData(latitude: {latitude}, longitude: {longitude}, locale: "{locale}") {{ {builder.build()} }} }}'
-        return self._c._execute("reverse-geocoding", query)["locationData"]
+        query = _selection(
+            "locationData",
+            [
+                ("latitude", str(latitude)),
+                ("longitude", str(longitude)),
+                ("locale", _quote(locale) if locale else None),
+            ],
+            builder.build(),
+        )
+        return _pick(self._c._execute("reverse-geocoding", query), "locationData")
 
-    def query_raw(self, query: str) -> Dict[str, Any]:
+    def query_raw(self, query: str) -> dict[str, Any]:
         return self._c._execute("reverse-geocoding", query)
 
 
 class VerificationGraphQL:
-    """GraphQL queries for the Phone & Email Verification package."""
+    """GraphQL queries for the Phone and Email package."""
 
     def __init__(self, client: GraphQLClient):
         self._c = client
 
-    def email_verification(self, email_address: str) -> Dict[str, Any]:
-        """Query emailVerification — verifies an email address."""
-        escaped = email_address.replace('"', '\\"')
-        query = f'{{ emailVerification(email: "{escaped}") {{ inputData isValid isSyntaxValid isMailServerDefined isKnownSpammerDomain isDisposable }} }}'
-        return self._c._execute("phone-email", query)["emailVerification"]
+    def email_verification(self, email_address: str) -> dict[str, Any]:
+        """Query ``emailVerification``."""
+        if not email_address or not email_address.strip():
+            raise ConfigurationError("email_address must not be empty.")
+        query = _selection(
+            "emailVerification",
+            [("email", _quote(email_address))],
+            "inputData isValid isSyntaxValid isMailServerDefined isKnownSpammerDomain isDisposable",
+        )
+        return _pick(self._c._execute("phone-email", query), "emailVerification")
 
-    def phone_number(self, phone_number: str, country_code: Optional[str] = None) -> Dict[str, Any]:
-        """Query phoneNumber — validates and formats a phone number."""
-        escaped = phone_number.replace('"', '\\"')
-        country_arg = f', countryCode: "{country_code}"' if country_code else ""
-        query = f'{{ phoneNumber(number: "{escaped}"{country_arg}) {{ isValid e164Format internationalFormat nationalFormat lineType country {{ isoAlpha2 name callingCode }} }} }}'
-        return self._c._execute("phone-email", query)["phoneNumber"]
+    def phone_number(
+        self,
+        phone_number: str,
+        country_code: str | None = None,
+        ip: str | None = None,
+        locale: str | None = None,
+    ) -> dict[str, Any]:
+        """Query ``phoneNumber``. Pass ``ip`` or ``country_code`` when you have them."""
+        if not phone_number or not phone_number.strip():
+            raise ConfigurationError("phone_number must not be empty.")
+        query = _selection(
+            "phoneNumber",
+            [
+                ("number", _quote(phone_number)),
+                ("ip", _quote(ip) if ip else None),
+                ("countryCode", _quote(country_code) if country_code else None),
+                ("locale", _quote(locale) if locale else None),
+            ],
+            "isValid e164Format internationalFormat nationalFormat lineType "
+            "country { isoAlpha2 name callingCode }",
+        )
+        return _pick(self._c._execute("phone-email", query), "phoneNumber")
 
-    def query_raw(self, query: str) -> Dict[str, Any]:
+    def query_raw(self, query: str) -> dict[str, Any]:
         return self._c._execute("phone-email", query)
 
 
@@ -202,22 +321,58 @@ class NetworkEngineeringGraphQL:
     def asn_info_full(
         self,
         asn: str,
-        configure: Optional[Callable[[AsnInfoFullQueryBuilder], None]] = None,
-        locale: str = "en",
-    ) -> Dict[str, Any]:
-        """Query asnInfoFull — full ASN information including peers and service area."""
+        configure: Callable[[AsnInfoFullQueryBuilder], None] | None = None,
+        locale: str | None = None,
+    ) -> dict[str, Any]:
+        """Query ``asnInfoFull``."""
+        if not asn or not asn.strip():
+            raise ConfigurationError("asn must not be empty.")
         builder = AsnInfoFullQueryBuilder()
         if configure is None:
             builder.basic_info().receiving_from()
         else:
             configure(builder)
-        query = f'{{ asnInfoFull(asn: "{asn}", locale: "{locale}") {{ {builder.build()} }} }}'
-        return self._c._execute("network-engineering", query)["asnInfoFull"]
+        query = _selection(
+            "asnInfoFull",
+            [("asn", _quote(asn)), ("locale", _quote(locale) if locale else None)],
+            builder.build(),
+        )
+        return _pick(self._c._execute("network-engineering", query), "asnInfoFull")
 
-    def network_by_ip(self, ip: str, locale: str = "en") -> Dict[str, Any]:
-        """Query network — network information for an IP address."""
-        query = f'{{ network(ip: "{ip}", locale: "{locale}") {{ bgpPrefix {{ cidrString firstIp {{ ipString }} lastIp {{ ipString }} }} registryStatus isBogon carriers {{ asn organisation registeredCountry }} }} }}'
-        return self._c._execute("network-engineering", query)["network"]
+    def network_by_ip(self, ip: str, locale: str | None = None) -> dict[str, Any]:
+        """Query ``network`` for an IP address."""
+        if not ip or not ip.strip():
+            raise ConfigurationError("ip must not be empty.")
+        query = _selection(
+            "network",
+            [("ip", _quote(ip)), ("locale", _quote(locale) if locale else None)],
+            "bgpPrefix { cidrString firstIp { ipString } lastIp { ipString } } "
+            "registryStatus isBogon carriers { asn organisation registeredCountry }",
+        )
+        return _pick(self._c._execute("network-engineering", query), "network")
 
-    def query_raw(self, query: str) -> Dict[str, Any]:
+    def ipv4(self, selection: str = "totalAddresses totalAnnounced totalBogon") -> dict[str, Any]:
+        """Query ``ipV4``, the GraphQL twin of address-space-stats-ipv4.
+
+        The default selection uses the REST field names. Pass ``selection`` if you
+        need a different set, or use :meth:`query_raw`.
+        """
+        if not selection or not selection.strip():
+            raise ConfigurationError("selection must not be empty.")
+        query = _selection("ipV4", [], selection)
+        return _pick(self._c._execute("network-engineering", query), "ipV4")
+
+    def inetnum(self, ip: str | None = None, selection: str = "__typename") -> dict[str, Any]:
+        """Query ``inetnum``.
+
+        The public field list for this root is not in the REST manifest, so the
+        default selection is ``__typename``. Pass ``selection`` for the fields
+        you need.
+        """
+        if not selection or not selection.strip():
+            raise ConfigurationError("selection must not be empty.")
+        query = _selection("inetnum", [("ip", _quote(ip) if ip else None)], selection)
+        return _pick(self._c._execute("network-engineering", query), "inetnum")
+
+    def query_raw(self, query: str) -> dict[str, Any]:
         return self._c._execute("network-engineering", query)

@@ -1,139 +1,213 @@
 # BigDataCloud Python SDK
 
+Official Python client for the [BigDataCloud](https://www.bigdatacloud.com) APIs: IP geolocation, reverse geocoding, phone and email verification, and network engineering, including GraphQL.
+
 [![PyPI](https://img.shields.io/pypi/v/bigdatacloud)](https://pypi.org/project/bigdatacloud/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![CI](https://github.com/bigdatacloudapi/bigdatacloud-python/actions/workflows/ci.yml/badge.svg)](https://github.com/bigdatacloudapi/bigdatacloud-python/actions/workflows/ci.yml)
+[![Licence: MIT](https://img.shields.io/badge/Licence-MIT-yellow.svg)](LICENSE)
 
-Official Python SDK for [BigDataCloud](https://www.bigdatacloud.com) APIs. Strongly-typed client for IP Geolocation, Reverse Geocoding, Phone & Email Verification, Network Engineering — plus a GraphQL interface for all packages.
+## Get an API key
 
-## Installation
+Create a free key at [bigdatacloud.com/login](https://www.bigdatacloud.com/login). No credit card is required. The key is shown in the dashboard under Account, then Credentials.
+
+## Install
 
 ```bash
 pip install bigdatacloud
 ```
 
-## API Key
+Requires Python 3.11 or newer.
 
-Get a free API key at [bigdatacloud.com/login](https://www.bigdatacloud.com/login). No credit card required.
+## Quick start
 
-Store your key in the `BIGDATACLOUD_API_KEY` environment variable:
+The client reads `BIGDATACLOUD_API_KEY` from the environment.
+
+```python
+from bigdatacloud import BigDataCloudClient
+client = BigDataCloudClient.from_environment()
+geo = client.ip_geolocation.get("54.91.86.70")
+print(geo.country.name, geo.location.city)
+```
+
+The same methods exist on `AsyncBigDataCloudClient`. Await each call, and close the client with `async with`:
+
+```python
+import asyncio
+from bigdatacloud import AsyncBigDataCloudClient
+
+async def main():
+    async with AsyncBigDataCloudClient.from_environment() as client:
+        geo = await client.ip_geolocation.get("54.91.86.70")
+        print(geo.country.name, geo.location.city)
+
+asyncio.run(main())
+```
+
+## Authentication
+
+Set the key in the environment, or pass it to the constructor. The SDK sends it on the `x-bdc-key` header and does not put it in the URL.
 
 ```bash
 export BIGDATACLOUD_API_KEY=your-key-here
 ```
 
-## Quick Start
+Do not put the key in browser or mobile-app code. The keyed API is for server-side use. For browsers and apps, use the keyless client libraries on the [SDK page](https://www.bigdatacloud.com/docs/sdks): JavaScript, React, Vue, React Native, Swift, Kotlin, and Flutter.
 
-```python
-from bigdatacloud import BigDataCloudClient
+`BigDataCloudClient` also accepts `base_url` (default `https://api-bdc.net`), `timeout` (default 30 seconds), `max_retries` (default 2), and an `httpx` client. Retries apply to idempotent GETs, and only after a network error or a 500, 502, 503, or 504.
 
-# Reads BIGDATACLOUD_API_KEY from environment
-client = BigDataCloudClient.from_environment()
+## All endpoints
 
-# Or pass the key directly
-# client = BigDataCloudClient("your-key-here")
+Optional parameters are sent only when you set them. The server applies its own defaults. `batch_size` and `offset` on `get_receiving_from` and `get_transit_to` are required, and default to 10 and 0 here.
 
-# IP Geolocation
-geo = client.ip_geolocation.get("1.1.1.1")
-print(f"{geo.location.city}, {geo.country.name}")
+| Group | Method | Endpoint | Docs |
+|---|---|---|---|
+| ipGeolocation | `get_asn_info` | `/data/asn-info` | [docs](https://www.bigdatacloud.com/docs/ip-geolocation/asn-short-info-api) |
+| ipGeolocation | `get_country_by_ip` | `/data/country-by-ip` | [docs](https://www.bigdatacloud.com/docs/ip-geolocation/country-by-ip-address-api) |
+| ipGeolocation | `get_country_info` | `/data/country-info` | [docs](https://www.bigdatacloud.com/docs/ip-geolocation/country-info-api) |
+| ipGeolocation | `get_hazard_report` | `/data/hazard-report` | [docs](https://www.bigdatacloud.com/docs/ip-geolocation/hazard-report-api) |
+| ipGeolocation | `get` | `/data/ip-geolocation` | [docs](https://www.bigdatacloud.com/docs/ip-geolocation/ip-address-geolocation-api) |
+| ipGeolocation | `get_full` | `/data/ip-geolocation-full` | [docs](https://www.bigdatacloud.com/docs/ip-geolocation/ip-address-geolocation-with-confidence-area-and-hazard-report-api) |
+| ipGeolocation | `get_with_confidence_area` | `/data/ip-geolocation-with-confidence` | [docs](https://www.bigdatacloud.com/docs/ip-geolocation/ip-address-geolocation-with-confidence-area-api) |
+| ipGeolocation | `get_network_by_ip` | `/data/network-by-ip` | [docs](https://www.bigdatacloud.com/docs/ip-geolocation/network-by-ip-address-api) |
+| ipGeolocation | `get_timezone_by_ip` | `/data/timezone-by-ip` | [docs](https://www.bigdatacloud.com/docs/ip-geolocation/timezone-by-ip-address-api) |
+| ipGeolocation | `get_timezone_by_iana_id` | `/data/timezone-info` | [docs](https://www.bigdatacloud.com/docs/ip-geolocation/timezone-info-api) |
+| ipGeolocation | `parse_user_agent` | `/data/user-agent-info` | [docs](https://www.bigdatacloud.com/docs/ip-geolocation/user-agent-parser-api) |
+| ipGeolocation | `get_user_risk` | `/data/user-risk` | [docs](https://www.bigdatacloud.com/docs/ip-geolocation/user-risk-api) |
+| networkEngineering | `get_asn_info_full` | `/data/asn-info-full` | [docs](https://www.bigdatacloud.com/docs/network-engineering/asn-info-extended-api) |
+| networkEngineering | `get_receiving_from` | `/data/asn-info-receiving-from` | [docs](https://www.bigdatacloud.com/docs/network-engineering/asn-info-receiving-from) |
+| networkEngineering | `get_transit_to` | `/data/asn-info-transit-to` | [docs](https://www.bigdatacloud.com/docs/network-engineering/asn-info-transit-to) |
+| networkEngineering | `get_asn_rank_list` | `/data/asn-rank-list` | [docs](https://www.bigdatacloud.com/docs/network-engineering/asn-rank-list) |
+| networkEngineering | `get_bgp_prefixes` | `/data/prefixes-list` | [docs](https://www.bigdatacloud.com/docs/network-engineering/bgp-active-prefixes-api) |
+| networkEngineering | `get_address_space_stats_ipv4` | `/data/address-space-stats-ipv4` | [docs](https://www.bigdatacloud.com/docs/network-engineering/ipv4-address-space-monitoring-api) |
+| networkEngineering | `get_networks_by_cidr` | `/data/network-by-cidr` | [docs](https://www.bigdatacloud.com/docs/network-engineering/networks-by-cidr-api) |
+| networkEngineering | `get_tor_exit_nodes` | `/data/tor-exit-nodes-list` | [docs](https://www.bigdatacloud.com/docs/network-engineering/tor-exit-nodes-geolocated-api) |
+| verification | `verify_email` | `/data/email-verify` | [docs](https://www.bigdatacloud.com/docs/phone-email-verification/email-verify-api) |
+| verification | `validate_phone` | `/data/phone-number-validate` | [docs](https://www.bigdatacloud.com/docs/phone-email-verification/phone-number-validation-api) |
+| verification | `validate_phone_by_ip` | `/data/phone-number-validate-by-ip` | [docs](https://www.bigdatacloud.com/docs/phone-email-verification/phone-number-validation-by-ip-address-api) |
+| reverseGeocoding | `reverse_geocode` | `/data/reverse-geocode` | [docs](https://www.bigdatacloud.com/docs/reverse-geocoding/reverse-geocode-to-city-api) |
+| reverseGeocoding | `reverse_geocode_with_timezone` | `/data/reverse-geocode-with-timezone` | [docs](https://www.bigdatacloud.com/docs/reverse-geocoding/reverse-geocode-with-timezone) |
+| reverseGeocoding | `get_timezone_by_location` | `/data/timezone-by-location` | [docs](https://www.bigdatacloud.com/docs/reverse-geocoding/timezone-by-location-api) |
 
-# Full geolocation with hazard report
-full = client.ip_geolocation.get_full("1.1.1.1")
-print(f"Security: {full.security_threat}")
-print(f"Is Tor:   {full.hazard_report.is_known_as_tor_server}")
+Omit `ip` on an IP endpoint to look up the caller. Latitude must be between -90 and 90, and longitude between -180 and 180. `batch_size` is rejected above the documented maximum (50 for peer pages and `peers_cap`, 1000 for the list endpoints, 20 for `subnets_batch_size`).
 
-# Reverse Geocoding
-place = client.reverse_geocoding.reverse_geocode(-33.87, 151.21)
-print(f"{place.city}, {place.principal_subdivision}, {place.country_name}")
+## Common recipes
 
-# Phone Validation
-phone = client.verification.validate_phone("+61412345678", "AU")
-print(f"Valid: {phone.is_valid}, Type: {phone.line_type}")
-
-# Email Verification
-email = client.verification.verify_email("user@example.com")
-print(f"Valid: {email.is_valid}, Disposable: {email.is_disposable}")
-```
-
-## Context Manager
-
-```python
-with BigDataCloudClient.from_environment() as client:
-    geo = client.ip_geolocation.get("1.1.1.1")
-```
-
-## Confidence Area
-
-The `confidence_area` field may encode multiple polygons. Use the helper:
+Confidence areas can contain several polygons in one flat list. Split them before drawing:
 
 ```python
 from bigdatacloud import split_into_polygons
-
-geo = client.ip_geolocation.get_with_confidence_area("1.1.1.1")
-polygons = split_into_polygons(geo.confidence_area)
-for ring in polygons:
-    print(f"Polygon with {len(ring)} points")
+geo = client.ip_geolocation.get_with_confidence_area("54.91.86.70")
+for ring in split_into_polygons(geo.confidence_area):
+    print(len(ring), ring[0].latitude, ring[0].longitude)
 ```
+
+Page through a list endpoint until a page comes back empty:
+
+```python
+offset = 0
+while True:
+    page = client.network_engineering.get_asn_rank_list(batch_size=10, offset=offset)
+    if not page.asns:
+        break
+    for row in page.asns:
+        print(row.rank, row.asn, row.organisation)
+    offset += len(page.asns)
+```
+
+Hazard report, including anycast:
+
+```python
+hazard = client.ip_geolocation.get_hazard_report("54.91.86.70")
+print(hazard.is_known_as_vpn, hazard.hosting_likelihood, hazard.is_anycast)
+```
+
+Reverse geocoding:
+
+```python
+place = client.reverse_geocoding.reverse_geocode(-34.93129, 138.59669)
+print(place.city, place.principal_subdivision, place.country_name)
+```
+
+## Errors
+
+| kind | When |
+|---|---|
+| `Configuration` | No API key, or an argument rejected before the request |
+| `InvalidKey` | 403 and the description indicates an invalid, missing, or unauthorised key |
+| `QuotaExceeded` | 403 and the description indicates the quota or limit was exceeded |
+| `AccessDenied` | 403 that matches neither of those |
+| `NotFound` | 404 |
+| `InvalidRequest` | 400, 405, and other 4xx responses |
+| `Server` | 5xx after retries |
+| `Network` | Connection failure or timeout |
+
+```python
+from bigdatacloud.errors import BigDataCloudError, QuotaExceededError
+try:
+    geo = client.ip_geolocation.get("54.91.86.70")
+except QuotaExceededError as err:
+    print(err.description)
+except BigDataCloudError as err:
+    print(err.kind, err.status_code)
+```
+
+The key is removed from exception text. At most the first four characters can remain.
+
+## Raw and extra fields
+
+Each typed object keeps the parsed JSON on `raw` and any field the model does not know on `extra`. Nested objects do the same. Missing booleans and numbers stay `None`.
+
+```python
+geo = client.ip_geolocation.get("54.91.86.70")
+print(geo.raw["ip"])
+print(geo.extra.get("zzUnknownFutureField"))
+print(geo.country.extra)
+```
+
+`client.request("/data/some-new-endpoint", {"ip": "54.91.86.70"})` returns the parsed JSON for a path under `/data/` that does not have a typed method yet.
 
 ## GraphQL
 
-BigDataCloud is the only IP geolocation provider with a GraphQL interface. Use the fluent builders to select exactly the fields you need:
+GraphQL is available on `client.graphql`. It uses the same `x-bdc-key` header. Roots:
+
+| Schema | Roots |
+|---|---|
+| `ip-geolocation` | `ip_data`, `country_info`, `user_agent`, `asn_info`, `timezone_info` |
+| `reverse-geocoding` | `location_data` |
+| `phone-email` | `email_verification`, `phone_number` |
+| `network-engineering` | `ipv4`, `asn_info_full`, `inetnum`, `network_by_ip` |
 
 ```python
-# Select only city, country flag, and confidence
-result = client.graphql.ip_geolocation.ip_data("1.1.1.1",
-    lambda q: q.locality().country(lambda c: c.flag_emoji()).confidence())
-
+result = client.graphql.ip_geolocation.ip_data(
+    "54.91.86.70",
+    lambda q: q.locality().country(lambda c: c.flag_emoji()).confidence(),
+)
 print(result["locality"]["city"])
-
-# Reverse geocoding with timezone
-loc = client.graphql.reverse_geocoding.location_data(-33.87, 151.21,
-    lambda q: q.locality().country().timezone())
-
-# Phone & Email
-email = client.graphql.verification.email_verification("user@example.com")
-phone = client.graphql.verification.phone_number("+61412345678")
-
-# Network Engineering
-asn = client.graphql.network_engineering.asn_info_full("AS13335",
-    lambda q: q.basic_info().receiving_from())
 ```
 
-Raw queries are also supported:
+`client.graphql(schema, query, variables)` sends any document. The hazard-report helper does not request `isAnycast`; read that flag from `get_hazard_report` or `get_full`. `inetnum` defaults to `__typename` because its field list is not in the REST manifest. Pass `selection=` when you know the fields you need.
 
-```python
-data = client.graphql.ip_geolocation.query_raw("""
-{
-    ipData(ip: "1.1.1.1") {
-        locality { city }
-        country { name }
-    }
-}
-""")
-```
+## Versioning and changelog
 
-## Available APIs
+This package follows [semantic versioning](https://semver.org/). See [CHANGELOG.md](CHANGELOG.md). The version string lives in `pyproject.toml` and is what the `User-Agent` header reports.
 
-| Client | Key Methods |
-|--------|-------------|
-| `client.ip_geolocation` | `get`, `get_with_confidence_area`, `get_full`, `get_country_by_ip`, `get_country_info`, `get_all_countries`, `get_hazard_report`, `get_user_risk`, `get_asn_info`, `get_network_by_ip`, `get_timezone_by_iana_id`, `get_timezone_by_ip`, `parse_user_agent` |
-| `client.reverse_geocoding` | `reverse_geocode`, `reverse_geocode_with_timezone`, `get_timezone_by_location` |
-| `client.verification` | `validate_phone`, `validate_phone_by_ip`, `verify_email` |
-| `client.network_engineering` | `get_asn_info_extended`, `get_receiving_from`, `get_transit_to`, `get_bgp_prefixes`, `get_networks_by_cidr`, `get_asn_rank_list`, `get_tor_exit_nodes` |
-| `client.graphql.ip_geolocation` | `ip_data`, `country_info`, `user_agent`, `timezone_info`, `query_raw` |
-| `client.graphql.reverse_geocoding` | `location_data`, `query_raw` |
-| `client.graphql.verification` | `email_verification`, `phone_number`, `query_raw` |
-| `client.graphql.network_engineering` | `asn_info_full`, `network_by_ip`, `query_raw` |
+## Support and licence
 
-## Samples
+Questions: [support@bigdatacloud.com](mailto:support@bigdatacloud.com).
+
+API documentation: [bigdatacloud.com/docs](https://www.bigdatacloud.com/docs).
+
+Released under the MIT licence. See [LICENSE](LICENSE).
+
+## Contributing
 
 ```bash
-python samples/ip_geolocation.py
-python samples/reverse_geocoding.py
-python samples/verification.py
-python samples/network_engineering.py
-python samples/graphql_sample.py
+python -m pip install -e ".[dev]" build twine ruff
+python -m ruff check bigdatacloud tests samples
+python -m ruff format --check bigdatacloud tests samples
+python -m pytest -m "not live"
+python3 scripts/sdk_coverage_check.py --manifest endpoints.json --src bigdatacloud --docs README.md --docs samples --docs tests
+python -m build && twine check dist/*
 ```
 
-## License
-
-MIT — see [LICENSE](LICENSE).
+Live tests run only when `BIGDATACLOUD_API_KEY` is set. They are skipped otherwise.

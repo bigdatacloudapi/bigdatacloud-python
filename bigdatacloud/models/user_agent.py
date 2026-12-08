@@ -1,20 +1,23 @@
+"""User-agent parser response."""
+
 from __future__ import annotations
+
 from dataclasses import dataclass
-from typing import Optional
+
+from .common import Model
 
 
 @dataclass
-class UserAgentResponse:
-    """Response from the User Agent Parser API."""
-    device: Optional[str] = None
-    """Device type (e.g. 'Desktop', 'Mobile', 'Tablet', 'Spider')."""
-    os: Optional[str] = None
-    """Operating system (e.g. 'iOS', 'Android', 'Windows')."""
-    user_agent: Optional[str] = None
-    """Browser or user-agent name (e.g. 'Chrome', 'Safari', 'curl')."""
-    family: Optional[str] = None
-    """Browser family (e.g. 'Chrome Mobile', 'Mobile Safari')."""
-    is_spider: Optional[bool] = None
-    is_mobile: Optional[bool] = None
-    user_agent_display: Optional[str] = None
-    """Human-readable summary (e.g. 'iOS Mobile Safari 17.0')."""
+class UserAgentResponse(Model):
+    """Parsed user-agent string."""
+
+    device: str | None = None
+    os: str | None = None
+    user_agent: str | None = None
+    family: str | None = None
+    version_major: str | None = None
+    version_minor: str | None = None
+    version_patch: str | None = None
+    is_spider: bool | None = None
+    is_mobile: bool | None = None
+    user_agent_display: str | None = None

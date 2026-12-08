@@ -1,80 +1,64 @@
 #!/usr/bin/env python3
-"""BigDataCloud — GraphQL Sample
+"""GraphQL sample for the public roots.
+
 Run: python samples/graphql_sample.py
-Requires: BIGDATACLOUD_API_KEY environment variable
+Requires: BIGDATACLOUD_API_KEY
 """
-from bigdatacloud import BigDataCloudClient
+
+from bigdatacloud import (
+    EXAMPLE_ASN,
+    EXAMPLE_COUNTRY_CODE,
+    EXAMPLE_EMAIL,
+    EXAMPLE_IP,
+    EXAMPLE_LATITUDE,
+    EXAMPLE_LONGITUDE,
+    EXAMPLE_PHONE,
+    EXAMPLE_PHONE_COUNTRY,
+    EXAMPLE_TIME_ZONE,
+    EXAMPLE_USER_AGENT,
+    BigDataCloudClient,
+)
 
 client = BigDataCloudClient.from_environment()
 
-# 1. IP Geolocation — typed builder
-print("=== IP Geolocation GraphQL ===")
-result = client.graphql.ip_geolocation.ip_data(
-    "1.1.1.1",
-    lambda q: q.locality().country(lambda c: c.flag_emoji()).confidence()
+ip_data = client.graphql.ip_geolocation.ip_data(
+    EXAMPLE_IP,
+    lambda query: query.locality().country(lambda country: country.flag_emoji()).confidence(),
 )
-print(f"City:       {result['locality']['city']}")
-print(f"Country:    {result['locality']['principalSubdivision']}, {result['country']['name']} {result['country']['countryFlagEmoji']}")
-print(f"Confidence: {result['confidence']['description']}")
+print("ipData", ip_data.get("locality"))
 
-# 2. IP Geolocation — full with hazard
-print("\n=== IP Geolocation — Full ===")
-full = client.graphql.ip_geolocation.ip_data(
-    "185.220.101.1",
-    lambda q: q.locality().country().hazard_report().timezone()
+print("countryInfo", client.graphql.ip_geolocation.country_info(EXAMPLE_COUNTRY_CODE))
+print("userAgent", client.graphql.ip_geolocation.user_agent(EXAMPLE_USER_AGENT))
+print("asnInfo", client.graphql.ip_geolocation.asn_info(EXAMPLE_ASN))
+print("timezoneInfo", client.graphql.ip_geolocation.timezone_info(EXAMPLE_TIME_ZONE))
+
+place = client.graphql.reverse_geocoding.location_data(
+    EXAMPLE_LATITUDE,
+    EXAMPLE_LONGITUDE,
+    lambda query: query.locality().country().timezone(),
 )
-print(f"City:     {full['locality']['city']}, {full['country']['name']}")
-print(f"Threat:   {full['hazardReport']['securityThreat']}")
-print(f"Is Tor:   {full['hazardReport']['isKnownAsTorServer']}")
-print(f"Timezone: {full['timezone']['ianaTimeId']}")
+print("locationData", place.get("locality"))
 
-# 3. Reverse Geocoding
-print("\n=== Reverse Geocoding GraphQL ===")
-loc = client.graphql.reverse_geocoding.location_data(
-    -33.8688, 151.2093,
-    lambda q: q.locality(lambda l: l.iso_subdivision()).country(lambda c: c.flag_emoji().currency()).timezone()
+print("email", client.graphql.verification.email_verification(EXAMPLE_EMAIL))
+print(
+    "phone",
+    client.graphql.verification.phone_number(EXAMPLE_PHONE, country_code=EXAMPLE_PHONE_COUNTRY),
 )
-print(f"City:     {loc['locality']['city']}")
-print(f"Country:  {loc['country']['name']} {loc['country']['countryFlagEmoji']}")
-print(f"Currency: {loc['country']['currency']['code']} — {loc['country']['currency']['isoName']}")
-print(f"Timezone: {loc['timezone']['ianaTimeId']}")
 
-# 4. Email Verification
-print("\n=== Email Verification GraphQL ===")
-email = client.graphql.verification.email_verification("user@bigdatacloud.com")
-print(f"Valid:       {email['isValid']}")
-print(f"Mail Server: {email['isMailServerDefined']}")
-print(f"Disposable:  {email['isDisposable']}")
-
-# 5. Phone Number
-print("\n=== Phone Number GraphQL ===")
-phone = client.graphql.verification.phone_number("+61412345678")
-print(f"Valid:     {phone['isValid']}")
-print(f"E.164:     {phone['e164Format']}")
-print(f"Line Type: {phone['lineType']}")
-print(f"Country:   {phone['country']['name']}")
-
-# 6. ASN Info (Network Engineering)
-print("\n=== ASN Info GraphQL ===")
-asn = client.graphql.network_engineering.asn_info_full(
-    "AS13335",
-    lambda q: q.basic_info().receiving_from()
+print("ipV4", client.graphql.network_engineering.ipv4())
+print(
+    "asnInfoFull",
+    client.graphql.network_engineering.asn_info_full(
+        EXAMPLE_ASN, lambda query: query.basic_info().receiving_from()
+    ),
 )
-print(f"ASN:            {asn['asn']}")
-print(f"Organisation:   {asn['organisation']}")
-print(f"IPv4 Addresses: {asn['totalIpv4Addresses']:,}")
-print(f"Rank:           {asn['rankText']}")
-print(f"Upstream peers: {asn['totalReceivingFrom']}")
+print("inetnum", client.graphql.network_engineering.inetnum(EXAMPLE_IP))
+print("network", client.graphql.network_engineering.network_by_ip(EXAMPLE_IP))
 
-# 7. Raw query (escape hatch)
-print("\n=== Raw GraphQL Query ===")
-raw = client.graphql.ip_geolocation.query_raw("""
-{
-    ipData(ip: "8.8.8.8") {
-        locality { city }
-        country { name }
-    }
-}
-""")
-print(f"City:    {raw['ipData']['locality']['city']}")
-print(f"Country: {raw['ipData']['country']['name']}")
+raw = client.graphql(
+    "ip-geolocation",
+    f'{{ ipData(ip: "{EXAMPLE_IP}") {{ locality {{ city }} country {{ name }} }} }}',
+)
+print("raw", raw)
+
+client.close()
