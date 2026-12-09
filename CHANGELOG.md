@@ -34,6 +34,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - GraphQL failures are `BigDataCloudError` values with a `kind`. The hazard-report selection includes `securityThreat` and `userRisk`, and does not request `isAnycast`.
 - GraphQL helpers send argument values as variables. Selection sets are unchanged.
 - `AsyncBigDataCloudClient` REST group methods are annotated as coroutines. Its GraphQL methods return coroutines and check arguments before the caller awaits.
+- Development extras require pytest 9.2.0 or newer and mypy 2.4.1 or newer.
 
 ### Deprecated
 
@@ -45,6 +46,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - `from bigdatacloud.client import BigDataCloudException` and `from bigdatacloud.models.network import HazardReportResponse` raise `ImportError`.
 - `BigDataCloudException`'s constructor signature has changed.
 - Removed `client.request()`. The package covers exactly the 26 public endpoints.
+- Requires httpx 0.29 or newer. Earlier httpx releases are no longer accepted.
 
 ### Removed
 

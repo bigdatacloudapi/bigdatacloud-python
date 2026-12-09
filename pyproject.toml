@@ -11,7 +11,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "BigDataCloud Pty Ltd", email = "support@bigdatacloud.com" }]
 requires-python = ">=3.11"
-dependencies = ["httpx>=0.24"]
+dependencies = ["httpx>=0.29"]
 keywords = ["ip-geolocation", "reverse-geocoding", "bigdatacloud", "geolocation", "network-engineering"]
 classifiers = [
     "Programming Language :: Python :: 3",
@@ -31,7 +31,7 @@ Documentation = "https://www.bigdatacloud.com/docs/sdks"
 Repository = "https://github.com/bigdatacloudapi/bigdatacloud-python"
 
 [project.optional-dependencies]
-dev = ["pytest", "mypy>=1.14"]
+dev = ["pytest>=9.2.0", "mypy>=2.4.1"]
 
 [tool.setuptools.packages.find]
 where = ["."]

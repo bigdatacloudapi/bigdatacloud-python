@@ -16,7 +16,7 @@ Create a free key at [bigdatacloud.com/login](https://www.bigdatacloud.com/login
 pip install bigdatacloud
 ```
 
-Requires Python 3.11 or newer.
+Requires Python 3.11 or newer, and httpx 0.29 or newer.
 
 ## Quick start
 
