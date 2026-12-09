@@ -1,113 +1,103 @@
+"""JSON to dataclass decoding that never drops unknown fields.
+
+Missing booleans stay ``None``. Missing numbers stay ``None``. ``False`` and ``0``
+are preserved. Unknown keys land on ``extra`` of the object they appeared in,
+and ``raw`` keeps that object's parsed JSON.
 """
-Lightweight JSON → dataclass deserialiser.
-Converts snake_case and camelCase field names automatically.
-"""
+
 from __future__ import annotations
-import re
-from typing import Any, Dict, List, Optional, Type, TypeVar, get_type_hints
+
 import dataclasses
+import functools
+import re
+import types
+import typing
+from collections.abc import Callable
+from typing import Any, TypeVar, cast
 
 T = TypeVar("T")
 
-
-def _to_snake(name: str) -> str:
-    """Convert camelCase or PascalCase to snake_case."""
-    s1 = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", name)
-    return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", s1).lower()
+_SKIP = frozenset({"raw", "extra"})
 
 
-def _get_origin(tp: Any) -> Any:
-    return getattr(tp, "__origin__", None)
+def to_camel(snake: str) -> str:
+    parts = snake.split("_")
+    head = parts[0]
+    tail = "".join(part[:1].upper() + part[1:] for part in parts[1:] if part)
+    return head + tail
 
 
-def _get_args(tp: Any) -> tuple:
-    return getattr(tp, "__args__", ())
+def to_snake(name: str) -> str:
+    spaced = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", name)
+    return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", spaced).lower()
 
 
-def from_dict(cls: Type[T], data: Optional[Dict[str, Any]]) -> Optional[T]:
-    """Deserialise a dict into a dataclass instance, handling nested types."""
-    if data is None:
-        return None
-    if not isinstance(data, dict):
-        return None
-
-    if not dataclasses.is_dataclass(cls):
-        return data  # type: ignore
-
+@functools.cache
+def _hints(cls: type) -> dict[str, Any]:
     try:
-        hints = get_type_hints(cls)
+        return typing.get_type_hints(cls)
     except Exception:
-        # Fall back to field annotations if get_type_hints fails (forward refs etc.)
-        hints = {f.name: f.type for f in dataclasses.fields(cls)}  # type: ignore
-    kwargs: Dict[str, Any] = {}
+        return {}
 
-    for f in dataclasses.fields(cls):  # type: ignore
-        field_name = f.name  # snake_case field name
-        # Try snake_case first, then camelCase variants
-        camel = re.sub(r"_([a-z])", lambda m: m.group(1).upper(), field_name)
-        # Special: i_cloud → iCloud
-        camel2 = re.sub(r"_([A-Z])", lambda m: m.group(1), camel)
 
-        raw = data.get(field_name) or data.get(camel) or data.get(camel2)
+def from_dict(cls: type[T], data: Any) -> T | None:
+    """Decode ``data`` into ``cls``. Non-dicts and ``None`` return ``None``."""
+    if data is None or not isinstance(data, dict):
+        return None
+    if not isinstance(cls, type) or not dataclasses.is_dataclass(cls):
+        return cast(T, data)
 
-        if raw is None:
-            # Use the default
-            kwargs[field_name] = f.default if f.default is not dataclasses.MISSING else (
-                f.default_factory() if f.default_factory is not dataclasses.MISSING else None  # type: ignore
-            )
+    hints = _hints(cls)
+    kwargs: dict[str, Any] = {}
+    consumed: set[str] = set()
+    for field in dataclasses.fields(cls):
+        if field.name in _SKIP:
             continue
+        key = None
+        for candidate in (to_camel(field.name), field.name):
+            if candidate in data:
+                key = candidate
+                break
+        if key is None:
+            continue
+        consumed.add(key)
+        kwargs[field.name] = _convert(data[key], hints.get(field.name))
 
-        field_type = hints.get(field_name)
-        kwargs[field_name] = _convert(raw, field_type)
+    factory = cast(Callable[..., T], cls)
+    obj = factory(**kwargs)
+    extra = {key: value for key, value in data.items() if key not in consumed}
+    obj.raw = data  # type: ignore[attr-defined]
+    obj.extra = extra  # type: ignore[attr-defined]
+    return obj
 
-    return cls(**kwargs)  # type: ignore
+
+def _unwrap(tp: Any) -> Any:
+    origin = typing.get_origin(tp)
+    if origin in (typing.Union, types.UnionType):
+        args = [arg for arg in typing.get_args(tp) if arg is not type(None)]
+        if len(args) == 1:
+            return args[0]
+    return tp
 
 
 def _convert(value: Any, tp: Any) -> Any:
-    """Recursively convert value to the target type."""
-    if tp is None or value is None:
+    if value is None or tp is None or tp is Any:
         return value
-
-    origin = _get_origin(tp)
-    args = _get_args(tp)
-
-    # Optional[X] → unwrap
-    if origin is type(None):
-        return None
-    if str(origin) in ("<class 'typing.Union'>", "typing.Union") or (
-        hasattr(tp, "__origin__") and tp.__origin__ is type(None)
-    ):
-        # Handle Optional properly
-        pass
-
-    # Check for Union (Optional is Union[X, None])
-    import typing
-    if hasattr(typing, "get_args"):
-        actual_args = typing.get_args(tp)
-        actual_origin = typing.get_origin(tp)
-        if actual_origin is typing.Union:
-            # Pick the non-None type
-            non_none = [a for a in actual_args if a is not type(None)]
-            if non_none:
-                return _convert(value, non_none[0])
-            return value
-
-    # List[X]
+    tp = _unwrap(tp)
+    origin = typing.get_origin(tp)
     if origin is list:
-        item_type = args[0] if args else None
-        if isinstance(value, list):
-            return [_convert(item, item_type) for item in value]
-        return []
-
-    # Dataclass
-    if dataclasses.is_dataclass(tp) and isinstance(value, dict):
-        return from_dict(tp, value)
-
-    # Primitives
-    if tp in (int, float, str, bool) and value is not None:
-        try:
-            return tp(value)
-        except (ValueError, TypeError):
+        if not isinstance(value, list):
             return value
-
+        item_type = typing.get_args(tp)[0] if typing.get_args(tp) else Any
+        return [_convert(item, item_type) for item in value]
+    if isinstance(tp, type) and dataclasses.is_dataclass(tp) and isinstance(value, dict):
+        return from_dict(cast(type[Any], tp), value)
+    if tp is bool:
+        return value
+    if tp is int and isinstance(value, int) and not isinstance(value, bool):
+        return value
+    if tp is float and isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    if tp is str and isinstance(value, str):
+        return value
     return value

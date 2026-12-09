@@ -1,83 +1,74 @@
+"""IP geolocation responses, including confidence area and hazard report."""
+
 from __future__ import annotations
-from dataclasses import dataclass, field
-from typing import List, Optional
-from .common import Country, Location, Carrier, GeoPoint
+
+from dataclasses import dataclass
+
+from .common import Country, GeoPoint, Location, Model, Network
 
 
 @dataclass
-class HazardReport:
-    """Detailed hazard and threat report for an IP address."""
-    is_known_as_tor_server: bool = False
-    is_known_as_vpn: bool = False
-    is_known_as_proxy: bool = False
-    is_spamhaus_drop: bool = False
-    """Listed on the Spamhaus DROP (Don't Route Or Peer) list."""
-    is_spamhaus_edrop: bool = False
-    """Listed on the Spamhaus EDROP list."""
-    is_spamhaus_asn_drop: bool = False
-    """Listed on the Spamhaus ASN-drop list."""
-    is_blacklisted_uceprotect: bool = False
-    is_blacklisted_blocklist_de: bool = False
-    is_known_as_mail_server: bool = False
-    is_known_as_public_router: bool = False
-    is_bogon: bool = False
-    is_unreachable: bool = False
-    hosting_likelihood: int = 0
-    """The likelihood (0–10) that this IP originates from a hosting/cloud environment."""
-    is_hosting_asn: bool = False
-    is_cellular: bool = False
-    i_cloud_private_relay: bool = False
+class HazardReport(Model):
+    """Hazard and threat flags for an IP address.
+
+    Every flag is nullable. ``is_anycast`` is part of the live hazard report.
+    """
+
+    is_known_as_tor_server: bool | None = None
+    is_known_as_vpn: bool | None = None
+    is_known_as_proxy: bool | None = None
+    is_spamhaus_drop: bool | None = None
+    is_spamhaus_edrop: bool | None = None
+    is_spamhaus_asn_drop: bool | None = None
+    is_blacklisted_uceprotect: bool | None = None
+    is_blacklisted_blocklist_de: bool | None = None
+    is_known_as_mail_server: bool | None = None
+    mail_server_domain: str | None = None
+    is_known_as_public_router: bool | None = None
+    is_bogon: bool | None = None
+    is_unreachable: bool | None = None
+    hosting_likelihood: int | None = None
+    """Likelihood from 0 to 10 that the address is in a hosting network."""
+    is_hosting_asn: bool | None = None
+    is_cellular: bool | None = None
+    i_cloud_private_relay: bool | None = None
+    is_anycast: bool | None = None
+
+
+# Standalone hazard-report responses use the same object.
+HazardReportResponse = HazardReport
 
 
 @dataclass
-class IpNetwork:
-    """Network information for an IP address including BGP prefix and carrier ASNs."""
-    registry: Optional[str] = None
-    registry_status: Optional[str] = None
-    registered_country: Optional[str] = None
-    registered_country_name: Optional[str] = None
-    organisation: Optional[str] = None
-    is_reachable_globally: bool = False
-    is_bogon: bool = False
-    bgp_prefix: Optional[str] = None
-    bgp_prefix_network_address: Optional[str] = None
-    bgp_prefix_last_address: Optional[str] = None
-    total_addresses: Optional[int] = None
-    carriers: List[Carrier] = field(default_factory=list)
-    via_carriers: List[Carrier] = field(default_factory=list)
+class IpGeolocationResponse(Model):
+    """Response from IP Geolocation."""
 
-
-@dataclass
-class IpGeolocationResponse:
-    """Response from the IP Geolocation API."""
-    ip: Optional[str] = None
-    """The requested IP address in string format."""
-    locality_language_requested: Optional[str] = None
-    is_reachable_globally: bool = False
-    """Whether the IP is present on the global BGP routing table."""
-    country: Optional[Country] = None
-    location: Optional[Location] = None
-    network: Optional[IpNetwork] = None
-    last_updated: Optional[str] = None
-    """UTC timestamp (ISO 8601) when the geolocation was last assessed."""
+    ip: str | None = None
+    locality_language_requested: str | None = None
+    is_reachable_globally: bool | None = None
+    country: Country | None = None
+    location: Location | None = None
+    network: Network | None = None
+    last_updated: str | None = None
 
 
 @dataclass
 class IpGeolocationWithConfidenceAreaResponse(IpGeolocationResponse):
-    """Extends IpGeolocationResponse with confidence level and area polygon."""
-    confidence: Optional[str] = None
-    """Confidence level: 'low', 'moderate', or 'high'."""
-    confidence_area: List[GeoPoint] = field(default_factory=list)
-    """
-    Flat list encoding one or more closed polygons. May contain multiple polygons
-    concatenated together. Use ConfidenceAreaHelper.split_into_polygons() to split
-    into individual rings before rendering or spatial operations.
-    """
+    """IP Geolocation plus confidence and the confidence-area polygon."""
+
+    confidence: str | None = None
+    confidence_area: list[GeoPoint] | None = None
+    """Flat list of one or more closed polygons. Use ``split_into_polygons``."""
+    deployment_extent_km: int | None = None
 
 
 @dataclass
 class IpGeolocationFullResponse(IpGeolocationWithConfidenceAreaResponse):
-    """Extends confidence area response with a full hazard report and security threat summary."""
-    security_threat: Optional[str] = None
-    """Human-readable summary of the most significant security threat detected."""
-    hazard_report: Optional[HazardReport] = None
+    """IP Geolocation plus confidence area, security summary, and hazard report."""
+
+    security_threat: str | None = None
+    hazard_report: HazardReport | None = None
+
+
+#: Previous name for the geolocation network object.
+IpNetwork = Network

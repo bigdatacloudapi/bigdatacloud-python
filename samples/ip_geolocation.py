@@ -1,122 +1,77 @@
 #!/usr/bin/env python3
-"""BigDataCloud — IP Geolocation Sample
+"""IP Geolocation sample. Covers every method in the group.
+
 Run: python samples/ip_geolocation.py
-Requires: BIGDATACLOUD_API_KEY environment variable
+Requires: BIGDATACLOUD_API_KEY
 """
-from bigdatacloud import BigDataCloudClient, split_into_polygons
+
+from bigdatacloud import (
+    EXAMPLE_ASN,
+    EXAMPLE_COUNTRY_CODE,
+    EXAMPLE_IP,
+    EXAMPLE_TIME_ZONE,
+    EXAMPLE_USER_AGENT,
+    BigDataCloudClient,
+    split_into_polygons,
+)
 
 client = BigDataCloudClient.from_environment()
 
-# 1. IP Geolocation
 print("=== IP Geolocation ===")
-geo = client.ip_geolocation.get("1.1.1.1")
+geo = client.ip_geolocation.get(EXAMPLE_IP)
 print(f"IP:           {geo.ip}")
-print(f"City:         {geo.location.city}")
-print(f"Subdivision:  {geo.location.principal_subdivision}")
-print(f"Country:      {geo.country.name} ({geo.country.iso_alpha2})")
-print(f"Organisation: {geo.network.organisation}")
-print(f"BGP Prefix:   {geo.network.bgp_prefix}")
-print(f"Last Updated: {geo.last_updated}")
+print(f"City:         {geo.location.city if geo.location else None}")
+print(f"Country:      {geo.country.name if geo.country else None}")
+print(f"Organisation: {geo.network.organisation if geo.network else None}")
 
-# 2. IP Geolocation with Confidence Area
-print("\n=== IP Geolocation with Confidence Area ===")
-geo_area = client.ip_geolocation.get_with_confidence_area("1.1.1.1")
-print(f"City:         {geo_area.location.city}, {geo_area.country.name}")
-print(f"Confidence:   {geo_area.confidence}")
-polygons = split_into_polygons(geo_area.confidence_area)
-print(f"Total points: {len(geo_area.confidence_area)}")
-print(f"Polygons:     {len(polygons)} (each is a separate closed ring)")
-for i, ring in enumerate(polygons):
-    print(f"  Ring {i+1}: {len(ring)} points")
+print("\n=== With confidence area ===")
+area = client.ip_geolocation.get_with_confidence_area(EXAMPLE_IP)
+print(f"Confidence: {area.confidence}")
+print(f"Extent km:  {area.deployment_extent_km}")
+for index, ring in enumerate(split_into_polygons(area.confidence_area), start=1):
+    print(f"  Ring {index}: {len(ring)} points")
 
-# 3. Full Geolocation with Hazard Report
-print("\n=== Full Geolocation + Hazard Report ===")
-geo_full = client.ip_geolocation.get_full("185.220.101.1")
-print(f"IP:             {geo_full.ip}")
-print(f"City:           {geo_full.location.city}, {geo_full.country.name}")
-print(f"Security:       {geo_full.security_threat}")
-print(f"Is Tor:         {geo_full.hazard_report.is_known_as_tor_server}")
-print(f"Is VPN:         {geo_full.hazard_report.is_known_as_vpn}")
-print(f"Hosting Score:  {geo_full.hazard_report.hosting_likelihood}/10")
+print("\n=== Full geolocation ===")
+full = client.ip_geolocation.get_full(EXAMPLE_IP)
+print(f"Security: {full.security_threat}")
+if full.hazard_report:
+    print(f"Anycast:  {full.hazard_report.is_anycast}")
+    print(f"Tor:      {full.hazard_report.is_known_as_tor_server}")
 
-# 4. Country by IP
 print("\n=== Country by IP ===")
-country = client.ip_geolocation.get_country_by_ip("8.8.8.8")
-print(f"Country:  {country.country.name} ({country.country.iso_alpha2})")
-print(f"Currency: {country.country.currency.code} — {country.country.currency.name}")
-print(f"Calling:  +{country.country.calling_code}")
+country = client.ip_geolocation.get_country_by_ip(EXAMPLE_IP)
+print(country.country.name if country.country else None)
 
-# 5. Network by IP
+print("\n=== Country info ===")
+info = client.ip_geolocation.get_country_info(EXAMPLE_COUNTRY_CODE)
+print(info.name, info.iso_alpha2)
+
 print("\n=== Network by IP ===")
-net = client.ip_geolocation.get_network_by_ip("8.8.8.8")
-print(f"BGP Prefix:   {net.bgp_prefix}")
-print(f"Organisation: {net.organisation}")
-print(f"Registry:     {net.registry}")
-print(f"Country:      {net.registered_country_name}")
-print(f"Carriers:     {len(net.carriers)}")
+network = client.ip_geolocation.get_network_by_ip(EXAMPLE_IP)
+print(network.bgp_prefix, network.organisation)
 
-# 6. ASN Info (short)
-print("\n=== ASN Info (short) ===")
-asn = client.ip_geolocation.get_asn_info("AS13335")
-print(f"ASN:          {asn.asn} ({asn.asn_numeric})")
-print(f"Organisation: {asn.organisation}")
-print(f"Registry:     {asn.registry}")
-print(f"IPv4 Addresses: {asn.total_ipv4_addresses:,}")
-print(f"Rank:         {asn.rank_text}")
+print("\n=== ASN info ===")
+asn = client.ip_geolocation.get_asn_info(EXAMPLE_ASN)
+print(asn.asn, asn.organisation, asn.rank_text)
 
-# 7. Hazard Report
-print("\n=== Hazard Report ===")
-hazard = client.ip_geolocation.get_hazard_report("185.220.101.1")
-print(f"Is Tor:        {hazard.is_known_as_tor_server}")
-print(f"Is VPN:        {hazard.is_known_as_vpn}")
-print(f"Hosting Score: {hazard.hosting_likelihood}/10")
-print(f"Spamhaus DROP: {hazard.is_spamhaus_drop}")
+print("\n=== Hazard report ===")
+hazard = client.ip_geolocation.get_hazard_report(EXAMPLE_IP)
+print(hazard.is_anycast, hazard.hosting_likelihood, hazard.mail_server_domain)
 
-# 8. User Risk
-print("\n=== User Risk ===")
-risk = client.ip_geolocation.get_user_risk("1.1.1.1")
-print(f"Risk:        {risk.risk}")
-print(f"Description: {risk.description}")
+print("\n=== User risk ===")
+risk = client.ip_geolocation.get_user_risk(EXAMPLE_IP)
+print(risk.risk, risk.description)
 
-# 9. Country Info
-print("\n=== Country Info (AU) ===")
-info = client.ip_geolocation.get_country_info("AU")
-print(f"Name:      {info.name} ({info.iso_alpha2})")
-print(f"Full name: {info.iso_name_full}")
-print(f"Region:    {info.un_region}")
-print(f"WB Income: {info.wb_income_level.value}")
-print(f"Flag:      {info.country_flag_emoji}")
+print("\n=== Time zone by IP ===")
+zone = client.ip_geolocation.get_timezone_by_ip(EXAMPLE_IP)
+print(zone.iana_time_id, zone.utc_offset, zone.utc_time)
 
-# 10. Timezone by IP
-print("\n=== Timezone by IP ===")
-tz = client.ip_geolocation.get_timezone_by_ip("203.10.76.1")
-print(f"IANA ID:    {tz.iana_time_id}")
-print(f"Offset:     {tz.utc_offset}")
-print(f"DST:        {tz.is_daylight_saving_time}")
-print(f"Local Time: {tz.local_time}")
+print("\n=== Time zone by IANA id ===")
+named = client.ip_geolocation.get_timezone_by_iana_id(EXAMPLE_TIME_ZONE)
+print(named.display_name, named.local_time)
 
-# 11. User Agent
-print("\n=== User Agent ===")
-ua = client.ip_geolocation.parse_user_agent(
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1"
-)
-print(f"Device:  {ua.device}")
-print(f"OS:      {ua.os}")
-print(f"Browser: {ua.user_agent}")
-print(f"Mobile:  {ua.is_mobile}")
-print(f"Spider:  {ua.is_spider}")
+print("\n=== User agent ===")
+agent = client.ip_geolocation.parse_user_agent(EXAMPLE_USER_AGENT)
+print(agent.device, agent.os, agent.version_major, agent.is_mobile)
 
-# 12. All Countries
-print("\n=== All Countries (first 3) ===")
-countries = client.ip_geolocation.get_all_countries()
-print(f"Total countries: {len(countries)}")
-for c in countries[:3]:
-    print(f"  {c.iso_alpha2} — {c.name} ({c.currency.code})")
-
-# 13. Timezone by IANA ID
-print("\n=== Timezone by IANA ID ===")
-tz_id = client.ip_geolocation.get_timezone_by_iana_id("Australia/Adelaide")
-print(f"IANA ID:    {tz_id.iana_time_id}")
-print(f"Display:    {tz_id.display_name}")
-print(f"UTC Offset: {tz_id.utc_offset}")
-print(f"Local Time: {tz_id.local_time}")
+client.close()
