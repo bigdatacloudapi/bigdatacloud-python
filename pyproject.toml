@@ -42,7 +42,6 @@ bigdatacloud = ["py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-asyncio_default_fixture_loop_scope = "function"
 markers = [
     "live: calls the live API; skipped unless BIGDATACLOUD_API_KEY is set",
 ]
