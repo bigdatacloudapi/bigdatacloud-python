@@ -29,7 +29,13 @@ from bigdatacloud import (
     NetworkError,
     ServerError,
 )
-from bigdatacloud._example import EXAMPLE_EMAIL, EXAMPLE_LATITUDE, EXAMPLE_LONGITUDE, EXAMPLE_PHONE
+from bigdatacloud._example import (
+    EXAMPLE_EMAIL,
+    EXAMPLE_LATITUDE,
+    EXAMPLE_LONGITUDE,
+    EXAMPLE_PHONE,
+    EXAMPLE_PHONE_COUNTRY,
+)
 from bigdatacloud._transport import network_error
 from bigdatacloud.errors import redact
 
@@ -497,7 +503,7 @@ def test_graphql_variable_types_match_the_manifest():
         ),
         "emailVerification": lambda: graphql.verification.email_verification(EXAMPLE_EMAIL),
         "phoneNumber": lambda: graphql.verification.phone_number(
-            EXAMPLE_PHONE, country_code="us", ip=EXAMPLE_IP, locale="en"
+            EXAMPLE_PHONE, country_code=EXAMPLE_PHONE_COUNTRY, ip=EXAMPLE_IP, locale="en"
         ),
         "asnInfoFull": lambda: graphql.network_engineering.asn_info_full(EXAMPLE_ASN, locale="en"),
         "network": lambda: graphql.network_engineering.network_by_ip(EXAMPLE_IP, locale="en"),

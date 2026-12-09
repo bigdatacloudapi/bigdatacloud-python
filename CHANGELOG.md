@@ -35,6 +35,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - GraphQL helpers send argument values as variables. Selection sets are unchanged.
 - `AsyncBigDataCloudClient` REST group methods are annotated as coroutines. Its GraphQL methods return coroutines and check arguments before the caller awaits.
 - Development extras require pytest 9.2.0 or newer and mypy 2.4.1 or newer.
+- The documented phone example is `+61491570006` with country code `au`. Validation by IP uses the same international number.
 
 ### Deprecated
 
