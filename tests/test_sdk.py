@@ -438,7 +438,7 @@ class TestGraphQl:
         body = json.dumps(
             {
                 "data": {
-                    "ipV4": {"totalAddresses": 1},
+                    "ipV4": {"total": 1},
                     "asnInfo": {"asn": EXAMPLE_ASN},
                     "inetnum": {"__typename": "Inetnum"},
                 }
@@ -453,13 +453,15 @@ class TestGraphQl:
         finally:
             client.close()
             http.close()
-        assert ipv4["totalAddresses"] == 1
+        assert ipv4["total"] == 1
         assert info["asn"] == EXAMPLE_ASN
         assert inetnum["__typename"] == "Inetnum"
         assert all(item.url.path.startswith("/graphql/") for item in captured)
         assert all("key" not in item.url.params for item in captured)
         posted = captured[0].read().decode()
         assert "ipV4" in posted
+        assert "total announced bogon" in posted
+        assert "totalAddresses" not in posted
         assert "isAnycast" not in posted
 
     def test_missing_graphql_field_is_none(self):

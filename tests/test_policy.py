@@ -35,9 +35,15 @@ from bigdatacloud._example import (
     EXAMPLE_LONGITUDE,
     EXAMPLE_PHONE,
     EXAMPLE_PHONE_COUNTRY,
+    EXAMPLE_TIME_ZONE,
 )
 from bigdatacloud._transport import network_error
 from bigdatacloud.errors import redact
+from bigdatacloud.graphql.builders import (
+    AsnInfoFullQueryBuilder,
+    IpDataQueryBuilder,
+    LocationDataQueryBuilder,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 TYPE_RE = re.compile(r"\$(\w+):\s*([A-Za-z][A-Za-z0-9!]*)")
@@ -535,3 +541,384 @@ def test_graphql_variable_types_match_the_manifest():
                 )
     assert by_field["countryInfo"]["code"] == "String!"
     assert by_field["phoneNumber"]["number"] == "String!"
+
+
+# None marks a scalar. A string names the nested GraphQL type.
+# Field sets match the live schema: Currency has no `name`, Timezone has no `utcTime`,
+# and AddressSpaceIpv4 uses total/announced/bogon rather than the REST names.
+_GRAPHQL_TYPES: dict[str, dict[str, str | None]] = {
+    "Country": {
+        "isoAlpha2": None,
+        "isoAlpha3": None,
+        "m49Code": None,
+        "name": None,
+        "isoName": None,
+        "isoNameFull": None,
+        "isoAdminLanguages": "Language",
+        "unRegion": None,
+        "currency": "Currency",
+        "wbRegion": "WbValue",
+        "wbIncomeLevel": "WbValue",
+        "callingCode": None,
+        "countryFlagEmoji": None,
+        "wikidataId": None,
+        "geonameId": None,
+        "isIndependent": None,
+        "bdcStats": "BdcStats",
+    },
+    "Currency": {
+        "numericCode": None,
+        "code": None,
+        "isoName": None,
+        "minorUnits": None,
+    },
+    "WbValue": {"id": None, "iso2Code": None, "value": None},
+    "Fips": {
+        "state": None,
+        "county": None,
+        "countySubdivision": None,
+        "place": None,
+    },
+    "BdcStats": {
+        "totalIps": None,
+        "highConfidence": None,
+        "moderateConfidence": None,
+        "lowConfidence": None,
+        "totalHosting": None,
+        "totalCellular": None,
+        "highConfidencePercentage": None,
+        "moderateConfidencePercentage": None,
+        "lowConfidencePercentage": None,
+        "hostingPercentage": None,
+        "cellularPercentage": None,
+    },
+    "Language": {"isoAlpha2": None, "isoAlpha3": None, "isoName": None, "nativeName": None},
+    "Timezone": {
+        "ianaTimeId": None,
+        "displayName": None,
+        "effectiveTimeZoneFull": None,
+        "effectiveTimeZoneShort": None,
+        "utcOffsetSeconds": None,
+        "utcOffset": None,
+        "isDaylightSavingTime": None,
+        "localTime": None,
+    },
+    "UserAgent": {
+        "device": None,
+        "os": None,
+        "userAgent": None,
+        "family": None,
+        "versionMajor": None,
+        "versionMinor": None,
+        "versionPatch": None,
+        "isSpider": None,
+        "isMobile": None,
+        "userAgentDisplay": None,
+        "userAgentRaw": None,
+    },
+    "AsnInfo": {
+        "asn": None,
+        "asnNumeric": None,
+        "organisation": None,
+        "name": None,
+        "registry": None,
+        "registeredCountry": None,
+        "registrationDate": None,
+        "registrationLastChange": None,
+        "totalIpv4Addresses": None,
+        "totalIpv4Prefixes": None,
+        "totalIpv4BogonPrefixes": None,
+        "totalIpv6Prefixes": None,
+        "totalIpv6BogonPrefixes": None,
+        "rank": None,
+        "rankText": None,
+    },
+    "AsnInfoFull": {
+        "asn": None,
+        "asnNumeric": None,
+        "organisation": None,
+        "name": None,
+        "registry": None,
+        "registrationDate": None,
+        "registrationLastChange": None,
+        "totalIpv4Addresses": None,
+        "totalIpv4Prefixes": None,
+        "totalIpv4BogonPrefixes": None,
+        "totalIpv6Prefixes": None,
+        "totalIpv6BogonPrefixes": None,
+        "rank": None,
+        "rankText": None,
+        "registeredCountry": "Country",
+        "totalReceivingFrom": None,
+        "totalTransitTo": None,
+        "receivingFrom": "AsnInfo",
+        "transitTo": "AsnInfo",
+        "bgpPrefixesListIpV4": "Network",
+        "bgpPrefixesListIpV6": "Network",
+        "confidenceArea": "LatLng",
+        "bdcStatistics": None,
+    },
+    "EmailVerification": {
+        "inputData": None,
+        "isValid": None,
+        "isSyntaxValid": None,
+        "isMailServerDefined": None,
+        "isKnownSpammerDomain": None,
+        "isDisposable": None,
+    },
+    "PhoneNumber": {
+        "isValid": None,
+        "e164Format": None,
+        "internationalFormat": None,
+        "nationalFormat": None,
+        "lineType": None,
+        "country": "Country",
+    },
+    "Network": {
+        "bgpPrefix": "Cidr",
+        "registryStatus": None,
+        "isBogon": None,
+        "carriers": "AsnInfo",
+        "viaCarriers": "AsnInfo",
+    },
+    "Cidr": {
+        "firstIp": "IpAddress",
+        "lastIp": "IpAddress",
+        "networkLength": None,
+        "cidrString": None,
+        "totalIps": None,
+    },
+    "IpAddress": {"ipString": None, "ipNumeric": None, "addressFamily": None},
+    "LatLng": {"latitude": None, "longitude": None, "plusCode": None},
+    "Confidence": {"value": None, "description": None},
+    "Locality": {
+        "continent": None,
+        "continentCode": None,
+        "principalSubdivision": None,
+        "isoPrincipalSubdivision": None,
+        "isoPrincipalSubdivisionCode": None,
+        "city": None,
+        "localityName": None,
+        "postcode": None,
+        "fips": "Fips",
+        "csdCode": None,
+        "administrative": "LocProperty",
+        "informative": "LocProperty",
+        "allProperties": "LocProperty",
+    },
+    "LocProperty": {
+        "order": None,
+        "adminLevel": None,
+        "name": None,
+        "description": None,
+        "isoName": None,
+        "isoCode": None,
+        "wikidataId": None,
+        "geonameId": None,
+        "chinaAdminCode": None,
+    },
+    "HazardReport": {
+        "securityThreat": None,
+        "isKnownAsTorServer": None,
+        "isKnownAsVpn": None,
+        "isKnownAsProxy": None,
+        "isKnownAsMailServer": None,
+        "mailServerDomain": None,
+        "isKnownAsPublicRouter": None,
+        "isBogon": None,
+        "isUnreachable": None,
+        "isSpamhausDrop": None,
+        "isSpamhausEdrop": None,
+        "isSpamhausAsnDrop": None,
+        "isBlacklistedUceprotect": None,
+        "isBlacklistedBlocklistDe": None,
+        "hostingLikelihood": None,
+        "isHostingAsn": None,
+        "isCellular": None,
+        "iCloudPrivateRelay": None,
+        "isAnycast": None,
+        "userRisk": "UserRisk",
+    },
+    "UserRisk": {"risk": None, "description": None},
+    "IpData": {
+        "ipAddress": "IpAddress",
+        "latLng": "LatLng",
+        "confidence": "Confidence",
+        "country": "Country",
+        "locality": "Locality",
+        "timezone": "Timezone",
+        "confidenceArea": "LatLng",
+        "deploymentExtentKm": None,
+        "hazardReport": "HazardReport",
+        "inetnum": "Inetnum",
+        "network": "Network",
+    },
+    "LocationData": {
+        "latLng": "LatLng",
+        "country": "Country",
+        "locality": "Locality",
+        "timezone": "Timezone",
+    },
+    "AddressSpaceIpv4": {
+        "bgpDataTimestamp": None,
+        "rirDataTimestamp": None,
+        "total": None,
+        "announced": None,
+        "bogon": None,
+        "distribution": None,
+    },
+    "Inetnum": {
+        "firstIp": "IpAddress",
+        "lastIp": "IpAddress",
+        "registry": None,
+        "countryCode": None,
+        "organisation": None,
+        "description": None,
+        "lastModified": None,
+    },
+}
+
+
+def _parse_selection(selection: str) -> list[tuple[str, list[tuple[str, object]] | None]]:
+    tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_]*|[{}]", selection)
+    index = 0
+
+    def parse() -> list[tuple[str, list[tuple[str, object]] | None]]:
+        nonlocal index
+        fields: list[tuple[str, list[tuple[str, object]] | None]] = []
+        while index < len(tokens) and tokens[index] != "}":
+            name = tokens[index]
+            index += 1
+            nested = None
+            if index < len(tokens) and tokens[index] == "{":
+                index += 1
+                nested = parse()
+                assert tokens[index] == "}"
+                index += 1
+            fields.append((name, nested))
+        return fields
+
+    parsed = parse()
+    assert index == len(tokens)
+    return parsed
+
+
+def _check_fields(
+    type_name: str, fields: list[tuple[str, list[tuple[str, object]] | None]]
+) -> None:
+    spec = _GRAPHQL_TYPES[type_name]
+    for name, nested in fields:
+        if name == "__typename":
+            assert nested is None
+            continue
+        assert name in spec, f"{type_name}.{name} is not a live field"
+        child = spec[name]
+        if child is None:
+            assert nested is None, f"{type_name}.{name} is a scalar"
+        else:
+            assert nested is not None, f"{type_name}.{name} needs a selection"
+            _check_fields(child, nested)  # type: ignore[arg-type]
+
+
+def _root_selection(query: str, field: str) -> str:
+    match = re.search(rf"\b{field}\b(?:\([^)]*\))?\s*\{{", query)
+    assert match is not None, query
+    depth = 1
+    start = match.end()
+    for offset, char in enumerate(query[start:]):
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return query[start : start + offset]
+    raise AssertionError(query)
+
+
+def test_graphql_selections_use_live_fields():
+    captured: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        return httpx.Response(200, json={"data": {}})
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    client = BigDataCloudClient("test-key", http_client=http, max_retries=0)
+    graphql = client.graphql
+    documents = {
+        "Country": graphql.ip_geolocation.country_info(EXAMPLE_COUNTRY_CODE),
+        "Timezone": graphql.ip_geolocation.timezone_info(EXAMPLE_TIME_ZONE),
+        "UserAgent": graphql.ip_geolocation.user_agent("ExampleAgent/1.0"),
+        "AsnInfo": graphql.ip_geolocation.asn_info(EXAMPLE_ASN),
+        "EmailVerification": graphql.verification.email_verification(EXAMPLE_EMAIL),
+        "PhoneNumber": graphql.verification.phone_number(
+            EXAMPLE_PHONE, country_code=EXAMPLE_PHONE_COUNTRY
+        ),
+        "AddressSpaceIpv4": graphql.network_engineering.ipv4(),
+        "Inetnum": graphql.network_engineering.inetnum(EXAMPLE_IP),
+        "Network": graphql.network_engineering.network_by_ip(EXAMPLE_IP),
+        "IpData": graphql.ip_geolocation.ip_data(
+            EXAMPLE_IP,
+            lambda query: (
+                query.lat_lng()
+                .confidence()
+                .country(lambda country: country.iso_names().world_bank().currency().flag_emoji())
+                .locality(lambda locality: locality.iso_subdivision().administrative())
+                .timezone()
+                .hazard_report()
+                .network()
+            ),
+        ),
+        "LocationData": graphql.reverse_geocoding.location_data(
+            EXAMPLE_LATITUDE,
+            EXAMPLE_LONGITUDE,
+            lambda query: (
+                query.lat_lng()
+                .country(lambda country: country.iso_names().world_bank().currency().flag_emoji())
+                .locality(lambda locality: locality.iso_subdivision().administrative())
+                .timezone()
+            ),
+        ),
+        "AsnInfoFull": graphql.network_engineering.asn_info_full(
+            EXAMPLE_ASN,
+            lambda query: query.basic_info().receiving_from().transit_to().confidence_area(),
+        ),
+    }
+    client.close()
+    http.close()
+    roots = {
+        "Country": "countryInfo",
+        "Timezone": "timezoneInfo",
+        "UserAgent": "userAgent",
+        "AsnInfo": "asnInfo",
+        "EmailVerification": "emailVerification",
+        "PhoneNumber": "phoneNumber",
+        "AddressSpaceIpv4": "ipV4",
+        "Inetnum": "inetnum",
+        "Network": "network",
+        "IpData": "ipData",
+        "LocationData": "locationData",
+        "AsnInfoFull": "asnInfoFull",
+    }
+    assert len(captured) == len(documents)
+    for request, (type_name, _value) in zip(captured, documents.items(), strict=True):
+        query = json.loads(request.content)["query"]
+        selection = _root_selection(query, roots[type_name])
+        _check_fields(type_name, _parse_selection(selection))
+        if type_name == "Country":
+            assert "currency { code isoName numericCode minorUnits }" in selection
+            assert "currency { code name }" not in selection
+        if type_name == "Timezone":
+            assert "utcTime" not in selection
+            assert "effectiveTimeZoneFull" in selection
+            assert "effectiveTimeZoneShort" in selection
+        if type_name == "AddressSpaceIpv4":
+            assert selection.strip() == "total announced bogon"
+
+    built = IpDataQueryBuilder().country(lambda country: country.currency()).build()
+    assert "currency { code isoName numericCode minorUnits }" in built
+    assert "code name" not in built
+    location = LocationDataQueryBuilder().timezone().build()
+    assert "utcTime" not in location
+    full = AsnInfoFullQueryBuilder().basic_info().receiving_from().transit_to().confidence_area()
+    _check_fields("AsnInfoFull", _parse_selection(full.build()))

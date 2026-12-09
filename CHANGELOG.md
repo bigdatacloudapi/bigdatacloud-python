@@ -56,6 +56,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- GraphQL selections now use fields that exist on the live schema. `countryInfo` asks for currency `code`, `isoName`, `numericCode` and `minorUnits`. `timezoneInfo` includes `effectiveTimeZoneFull` and `effectiveTimeZoneShort` and no longer asks for `utcTime`. `ipV4` selects `total`, `announced` and `bogon`.
 - `False` and `0` are no longer treated as missing while decoding.
 - Hazard flags no longer default to `False`, and counts no longer default to `0`.
 

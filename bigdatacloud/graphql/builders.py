@@ -217,7 +217,10 @@ class _CountryQB:
         return self
 
     def currency(self) -> _CountryQB:
-        self._b.nested("currency", _QB().add("code").add("name"))
+        self._b.nested(
+            "currency",
+            _QB().add("code").add("isoName").add("numericCode").add("minorUnits"),
+        )
         return self
 
     def flag_emoji(self) -> _CountryQB:

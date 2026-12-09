@@ -282,7 +282,8 @@ def _country_info_request(
     document, variables = _operation(
         "countryInfo",
         [("code", "String!", code), ("locale", "String", _present(locale))],
-        "isoAlpha2 name callingCode currency { code name } "
+        "isoAlpha2 name callingCode "
+        "currency { code isoName numericCode minorUnits } "
         "wbRegion { value } wbIncomeLevel { value }",
     )
     return "ip-geolocation", document, variables, "countryInfo"
@@ -313,7 +314,8 @@ def _timezone_info_request(iana_time_zone_id: str) -> tuple[str, str, dict[str, 
     document, variables = _operation(
         "timezoneInfo",
         [("timeZoneId", "String", time_zone_id)],
-        "ianaTimeId displayName utcOffset utcOffsetSeconds isDaylightSavingTime localTime utcTime",
+        "ianaTimeId displayName effectiveTimeZoneFull effectiveTimeZoneShort "
+        "utcOffset utcOffsetSeconds isDaylightSavingTime localTime",
     )
     return "ip-geolocation", document, variables, "timezoneInfo"
 
@@ -578,11 +580,11 @@ class NetworkEngineeringGraphQL:
         """Query ``network`` for an IP address."""
         return _call(self._c, _network_by_ip_request(ip, locale))
 
-    def ipv4(self, selection: str = "totalAddresses totalAnnounced totalBogon") -> dict[str, Any]:
+    def ipv4(self, selection: str = "total announced bogon") -> dict[str, Any]:
         """Query ``ipV4``, the GraphQL twin of address-space-stats-ipv4.
 
-        The default selection uses the REST field names. Pass ``selection`` if you
-        need a different set, or use :meth:`query_raw`.
+        The default selection uses the live GraphQL field names. Pass
+        ``selection`` for a different set, or use :meth:`query_raw`.
         """
         return _call(self._c, _ipv4_request(selection))
 
@@ -792,9 +794,7 @@ class AsyncNetworkEngineeringGraphQL:
         """Query ``network`` for an IP address."""
         return _schedule(self._c, _network_by_ip_request(ip, locale))
 
-    def ipv4(
-        self, selection: str = "totalAddresses totalAnnounced totalBogon"
-    ) -> Coroutine[Any, Any, dict[str, Any]]:
+    def ipv4(self, selection: str = "total announced bogon") -> Coroutine[Any, Any, dict[str, Any]]:
         """Query ``ipV4``, the GraphQL twin of address-space-stats-ipv4."""
         return _schedule(self._c, _ipv4_request(selection))
 
